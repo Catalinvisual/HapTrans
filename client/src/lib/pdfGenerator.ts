@@ -42,14 +42,12 @@ export async function createBaseDocument(title: string, company: CompanySettings
     title,
     company,
     unit: 'pt',
+    // The address, phone and email are printed once, centred in the header; this
+    // block keeps only the fiscal data that has no other place on the page.
     details: company
       ? [
-          company.name || '',
-          company.address ? `${company.address}, ${company.city || ''} ${company.country || ''}`.trim() : '',
           company.cui ? `VAT: ${company.cui}` : '',
           company.iban ? `IBAN: ${company.iban}` : '',
-          company.email ? `Email: ${company.email}` : '',
-          company.phone ? `Phone: ${company.phone}` : '',
         ].filter(Boolean)
       : [],
   });

@@ -38,7 +38,8 @@ export const generatePayrollPdf = async (
   doc.setFontSize(8.5);
   doc.setTextColor(70, 80, 95);
   y += 4.4;
-  if (co.address) { doc.text(pdfSafe(co.address), 14, y); y += 4; }
+  // The company address already sits in the header centre; only the VAT number
+  // is repeated here, next to the payslip's own figures.
   if (co.cui) { doc.text(pdfSafe(`VAT: ${co.cui}`), 14, y); y += 4; }
 
   // Employee card: neutral panel with an orange edge.

@@ -90,6 +90,28 @@ export function pdfDate(value: Date | string | number = new Date()): string {
   return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
 }
 
+/**
+ * Company address, phone and email exactly as they are stored in Settings →
+ * Company, shaped for the header centre: the address on one line, the contact on
+ * the next. Missing fields are simply left out instead of printing empty labels.
+ */
+export function companyContactLines(company: CompanySettings | null | undefined): string[] {
+  if (!company) return [];
+  const postCode = [company.postalCode, company.city].filter(Boolean).join(' ');
+  const address = pdfSafe(
+    [company.address, postCode, company.country].filter(Boolean).join(', '),
+  );
+  const contact = pdfSafe(
+    [
+      company.phone ? `Tel: ${company.phone}` : '',
+      company.email ? `Email: ${company.email}` : '',
+    ]
+      .filter(Boolean)
+      .join('  ·  '),
+  );
+  return [address, contact].filter(Boolean);
+}
+
 /** Name of the signed-in user, as it appears in the top-right corner. */
 export function pdfGeneratedBy(): string {
   const user = useAuthStore.getState().user as any;
@@ -172,11 +194,17 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
   const logoMaxWidth = 62 * s;
   const logoMaxHeight = 16 * s;
   const logo = company?.logo ? await loadPdfImage(company.logo) : null;
+  // Size of the brand on the left, so the company block can be centred in the
+  // free space between the logo and the generation stamp instead of the page.
+  let brandWidth = 0;
+  let brandHeight = 0;
 
   if (logo) {
     const ratio = Math.min(logoMaxWidth / logo.width, logoMaxHeight / logo.height);
     const width = logo.width * ratio;
     const height = logo.height * ratio;
+    brandWidth = width;
+    brandHeight = height;
     try {
       doc.addImage(logo.data, 'PNG', margin, top, width, height);
     } catch {
@@ -186,6 +214,8 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
     doc.setTextColor(...PDF_INK);
+    brandWidth = doc.getTextWidth(pdfSafe(company.name));
+    brandHeight = 8 * s;
     doc.text(pdfSafe(company.name), margin, top + 6 * s);
   }
 
@@ -195,9 +225,35 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.4);
   doc.setTextColor(...PDF_MUTED);
+  const stampWidth = stamp.reduce(
+    (widest, line) => Math.max(widest, doc.getTextWidth(pdfSafe(line))),
+    0,
+  );
   stamp.forEach((line, index) => {
     doc.text(pdfSafe(line), pageWidth - margin, top + 3.2 * s + index * 3.6 * s, { align: 'right' });
   });
+
+  // Company address, phone and email, small and centred between the logo and the
+  // stamp. It is skipped when the brand and the stamp leave no readable room.
+  const contactLines = companyContactLines(company);
+  const gapStart = margin + brandWidth + 8 * s;
+  const gapEnd = pageWidth - margin - stampWidth - 8 * s;
+  const gapWidth = gapEnd - gapStart;
+  if (contactLines.length && gapWidth >= 42 * s) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...PDF_BODY);
+    const wrapped = contactLines.flatMap(
+      (line) => doc.splitTextToSize(line, gapWidth) as string[],
+    );
+    const step = 3.5 * s;
+    const bandHeight = Math.max(brandHeight, 10 * s);
+    const firstY = top + Math.max(1.6 * s, (bandHeight - wrapped.length * step) / 2 + 2.6 * s);
+    const centerX = (gapStart + gapEnd) / 2;
+    wrapped.forEach((line, index) => {
+      doc.text(line, centerX, firstY + index * step, { align: 'center' });
+    });
+  }
 
   const titleY = top + 22.5 * s;
   doc.setFont('helvetica', 'bold');
