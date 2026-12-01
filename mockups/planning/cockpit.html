@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="ro" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Planning · Dispatch cockpit</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+  :root, [data-theme="light"] {
+    --bg: #f2f3f5;
+    --surface: #ffffff;
+    --surface-2: #fafbfc;
+    --surface-3: #f0f1f4;
+    --line: #e4e6ea;
+    --line-2: #d3d7de;
+    --txt: #12151a;
+    --txt-2: #4b525d;
+    --muted: #868d99;
+    --accent: #ff5a00;
+    --accent-soft: #fff1e8;
+    --accent-line: #ffd3bd;
+    --green: #0f8a5a;
+    --green-soft: #e6f6ee;
+    --amber: #a4690a;
+    --amber-soft: #fdf3e3;
+    --red: #c23b2c;
+    --red-soft: #fdeceb;
+    --blue: #2b5bd7;
+    --blue-soft: #eaf0fe;
+    --shadow: 0 1px 2px rgba(17, 21, 28, .05);
+    --shadow-lg: 0 18px 36px -22px rgba(17, 21, 28, .35), 0 2px 6px rgba(17, 21, 28, .05);
+    --map-filter: none;
+  }
+  [data-theme="dark"] {
+    --bg: #0d1014;
+    --surface: #151a20;
+    --surface-2: #11161b;
+    --surface-3: #1b2129;
+    --line: #222932;
+    --line-2: #303a46;
+    --txt: #e8edf3;
+    --txt-2: #a5afbc;
+    --muted: #6d7887;
+    --accent: #ff6a14;
+    --accent-soft: rgba(255, 106, 20, .14);
+    --accent-line: rgba(255, 106, 20, .36);
+    --green: #3ecf8e;
+    --green-soft: rgba(62, 207, 142, .14);
+    --amber: #f0b03c;
+    --amber-soft: rgba(240, 176, 60, .14);
+    --red: #ff6b6b;
+    --red-soft: rgba(255, 107, 107, .14);
+    --blue: #7aa2ff;
+    --blue-soft: rgba(122, 162, 255, .14);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .45);
+    --shadow-lg: 0 24px 48px -24px rgba(0, 0, 0, .85);
+    --map-filter: invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.55);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--txt);
+    font: 13px/1.36 Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  input, select { font: inherit; color: inherit; }
+  svg { display: block; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
+
+  .app { display: grid; grid-template-columns: 54px minmax(0, 1fr); height: 100vh; }
+  .rail { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 0; }
+  .rail .mark { width: 25px; height: 25px; border-radius: 7px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 11.5px; margin-bottom: 7px; }
+  .rail button { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
+  .rail button:hover { background: var(--surface-3); color: var(--txt-2); }
+  .rail button.on { background: var(--accent-soft); color: var(--accent); }
+  .rail .sp { flex: 1; }
+
+  .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+  .appbar { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .appbar .brand { font-weight: 800; font-size: 12.5px; letter-spacing: -.02em; }
+  .appbar nav { display: flex; gap: 1px; margin-left: 6px; }
+  .appbar nav button { height: 25px; padding: 0 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--txt-2); }
+  .appbar nav button:hover { background: var(--surface-3); }
+  .appbar nav button.on { background: var(--accent-soft); color: var(--accent); }
+  .spacer { flex: 1; }
+  .user { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 600; color: var(--txt-2); }
+  .user i { width: 22px; height: 22px; border-radius: 50%; background: var(--surface-3); display: grid; place-items: center; font-size: 8.5px; font-weight: 800; font-style: normal; }
+
+  .toolbar { height: 54px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--line); overflow: hidden; }
+  .toolbar .ptitle { min-width: 0; flex-shrink: 1; overflow: hidden; }
+  .toolbar .search { min-width: 0; flex: 0 1 210px; }
+  .ptitle h1 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -.03em; }
+  .ptitle p { margin: 0; font-size: 10.5px; color: var(--muted); }
+  .seg { display: flex; background: var(--surface-3); border-radius: 7px; padding: 2px; }
+  .seg button { height: 23px; padding: 0 8px; border-radius: 5px; font-size: 11px; font-weight: 600; color: var(--txt-2); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--txt); box-shadow: var(--shadow); }
+  .datebox { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; height: 28px; padding: 0 3px; }
+  .datebox .lbl { font-size: 11px; font-weight: 650; padding: 0 6px; font-variant-numeric: tabular-nums; }
+  .datebox button { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; color: var(--muted); }
+  .datebox button:hover { background: var(--surface-3); }
+  .datebox .today { width: auto; padding: 0 6px; font-size: 10.5px; font-weight: 700; color: var(--accent); }
+  .search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 8px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .search > svg { flex-shrink: 0; color: var(--muted); }
+  .search kbd { flex-shrink: 0; margin-left: auto; }
+  .search input { min-width: 0; text-overflow: ellipsis; }
+  .search input { border: 0; outline: none; background: none; width: 100%; font-size: 11.5px; }
+  .search input::placeholder { color: var(--muted); }
+  kbd { font: 700 8.5px/1 inherit; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 2px 3px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); font-size: 11px; font-weight: 650; color: var(--txt-2); white-space: nowrap; }
+  .btn:hover { background: var(--surface-3); color: var(--txt); }
+  .btn.icon { width: 28px; padding: 0; justify-content: center; }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 700; }
+  .btn.primary:hover { background: #ef5500; }
+  .badge { min-width: 16px; height: 15px; padding: 0 4px; border-radius: 4px; background: var(--surface-3); font-size: 9px; font-weight: 800; display: inline-grid; place-items: center; }
+
+  .stats { height: 38px; flex-shrink: 0; display: flex; align-items: center; gap: 0; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .stat { display: flex; align-items: center; gap: 6px; padding: 0 13px; height: 100%; border-right: 1px solid var(--line); font-size: 9px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .stat b { font-size: 14px; letter-spacing: -.03em; text-transform: none; color: var(--txt); font-weight: 800; }
+  .stat small { font-size: 9.5px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--muted); }
+  .stat[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+  .stat[aria-pressed="true"] b { color: var(--accent); }
+  .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); }
+
+  .work { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--pool-w, 272px) minmax(0, 1fr) var(--side-w, 360px); gap: 1px; background: var(--line); }
+
+  /* Drag handles between the three columns */
+  .resizer { position: absolute; top: 0; bottom: 0; width: 9px; z-index: 26; cursor: col-resize; transform: translateX(-4px); }
+  .resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background .12s; }
+  .resizer:hover::after, .resizer.drag::after { background: var(--accent); }
+  #rzPool { left: var(--pool-w, 272px); }
+  #rzSide { right: calc(var(--side-w, 360px) - 1px); }
+  .work.no-side #rzSide, .side[hidden] ~ #rzSide { display: none; }
+  .panel { background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .phead { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 7px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  .phead h2 { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: -.01em; }
+  .phead .cnt { min-width: 17px; height: 16px; padding: 0 4px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 9.5px; font-weight: 800; display: inline-grid; place-items: center; }
+
+  /* Pool */
+  .pool-tabs { display: flex; gap: 1px; padding: 6px 8px 5px; border-bottom: 1px solid var(--line); }
+  .pool-tabs button { height: 22px; padding: 0 7px; border-radius: 5px; font-size: 10.5px; font-weight: 650; color: var(--muted); }
+  .pool-tabs button[aria-pressed="true"] { background: var(--surface-3); color: var(--txt); }
+  .pool-list { overflow-y: auto; padding: 7px; display: flex; flex-direction: column; gap: 6px; }
+  .order { border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px 7px 11px; position: relative; cursor: pointer; background: var(--surface); }
+  .order:hover { border-color: var(--line-2); box-shadow: var(--shadow-lg); }
+  .order::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--line-2); }
+  .order[data-p="urgent"]::before { background: var(--red); }
+  .order[data-p="high"]::before { background: var(--amber); }
+  .order .k { font-size: 8.5px; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .order .ref { font-size: 11.5px; font-weight: 800; margin-top: 1px; }
+  .order .rt { font-size: 11.5px; font-weight: 600; margin-top: 2px; }
+  .order .mt { display: flex; gap: 8px; margin-top: 3px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .order .mt .t { margin-left: auto; font-weight: 700; letter-spacing: .04em; }
+
+  .tag { display: inline-flex; align-items: center; height: 15px; padding: 0 4px; border-radius: 3px; font-size: 8px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
+  .tag.red { background: var(--red-soft); color: var(--red); }
+  .tag.amber { background: var(--amber-soft); color: var(--amber); }
+  .tag.green { background: var(--green-soft); color: var(--green); }
+  .tag.blue { background: var(--blue-soft); color: var(--blue); }
+  .tag.grey { background: var(--surface-3); color: var(--txt-2); }
+
+  /* Board */
+  .board { overflow: auto; }
+  .grid-head { position: sticky; top: 0; z-index: 5; display: grid; height: 38px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+  .corner { position: sticky; left: 0; z-index: 6; background: var(--surface-2); border-right: 1px solid var(--line); display: flex; align-items: center; padding: 0 10px; font-size: 8.5px; letter-spacing: .1em; text-transform: uppercase; font-weight: 750; color: var(--muted); }
+  .hour { border-left: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hour.night { background: var(--surface-3); }
+  .hour.now { color: var(--accent); }
+
+  .row { display: grid; border-bottom: 1px solid var(--line); }
+  .truck { position: sticky; left: 0; z-index: 4; background: var(--surface); border-right: 1px solid var(--line); padding: 7px 10px; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-content: center; cursor: pointer; }
+  .truck:hover { background: var(--surface-2); }
+  .truck .plate { font-size: 10.5px; font-weight: 800; letter-spacing: .02em; }
+  .truck .who { grid-column: 1; display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--txt-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .truck .load { grid-column: 1; display: flex; align-items: center; gap: 5px; font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .truck .load .bar { width: 34px; height: 3px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+  .truck .load .bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .truck .hos { grid-row: 1 / 4; grid-column: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+  .hos .ring { position: relative; width: 34px; height: 34px; }
+  .hos .ring svg { transform: rotate(-90deg); }
+  .hos .ring span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 8px; font-weight: 800; color: var(--txt); font-variant-numeric: tabular-nums; }
+  .hos .cap { font-size: 7.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .st { width: 6px; height: 6px; border-radius: 50%; }
+  .st.drive { background: var(--green); }
+  .st.break { background: var(--amber); }
+  .st.load { background: var(--blue); }
+  .st.off { background: var(--muted); }
+
+  .lane { position: relative; grid-column: 2 / -1; }
+  .trip { position: absolute; z-index: 2; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); overflow: hidden; box-shadow: var(--shadow); transition: box-shadow .12s, border-color .12s; text-align: left; }
+  .trip:hover { box-shadow: var(--shadow-lg); border-color: var(--line-2); }
+  .trip[data-sel="1"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .trip .top { display: flex; align-items: center; gap: 4px; padding: 4px 7px 3px; min-width: 0; }
+  .trip .id { font-size: 10px; font-weight: 800; white-space: nowrap; letter-spacing: -.02em; }
+  .trip.s-active { border-left: 3px solid var(--green); }
+  .trip.s-planned { border-left: 3px solid var(--blue); }
+  .trip.s-warn { border-left: 3px solid var(--amber); }
+  .trip.s-late { border-left: 3px solid var(--red); }
+  .card-status { display: inline-flex; align-items: center; gap: 3px; height: 15px; padding: 0 5px 0 4px; border-radius: 4px; font-size: 8px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+  .card-status i { width: 4px; height: 4px; border-radius: 50%; }
+  .card-status.active { background: var(--green-soft); color: var(--green); }
+  .card-status.active i { background: var(--green); }
+  .card-status.planned { background: var(--blue-soft); color: var(--blue); }
+  .card-status.planned i { background: var(--blue); }
+  .card-status.warn { background: var(--amber-soft); color: var(--amber); }
+  .card-status.warn i { background: var(--amber); }
+  .card-status.late { background: var(--red-soft); color: var(--red); }
+  .card-status.late i { background: var(--red); }
+  .trip .route { font-size: 9.5px; color: var(--txt-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .segs { display: flex; height: 7px; margin: 0 6px; border-radius: 3px; overflow: hidden; background: var(--surface-3); }
+  .trip .segs i { display: block; height: 100%; }
+  .segs .s-load { background: var(--blue); }
+  .segs .s-drive { background: var(--green); }
+  .segs .s-wait { background: var(--line-2); }
+  .segs .s-unload { background: var(--accent); }
+  .trip .foot { display: flex; align-items: center; gap: 5px; padding: 3px 7px 4px; font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .trip .foot .eta { margin-left: auto; font-weight: 700; color: var(--txt-2); }
+  .trip .marker { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: .85; }
+  .nowline { position: absolute; top: 38px; bottom: 0; width: 1px; background: var(--accent); opacity: .45; z-index: 3; pointer-events: none; }
+  .nowline::after { content: ""; position: absolute; top: -3px; left: -2.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+  /* Side: map + driver */
+  .side { display: flex; flex-direction: column; min-height: 0; }
+  .map { position: relative; height: 224px; flex-shrink: 0; background: #e8ecef; overflow: hidden; border-bottom: 1px solid var(--line); }
+  .map .tiles { position: absolute; inset: 0; filter: var(--map-filter); }
+  .map .tiles img { position: absolute; width: 256px; height: 256px; }
+  .map .overlay { position: absolute; inset: 0; }
+  .map .label { position: absolute; font-size: 8.5px; font-weight: 700; color: #2b3440; background: rgba(255,255,255,.86); border-radius: 3px; padding: 1px 3px; white-space: nowrap; transform: translate(-50%, -140%); pointer-events: none; }
+  .map .attrib { position: absolute; right: 3px; bottom: 2px; font-size: 7.5px; color: #5a6472; background: rgba(255,255,255,.75); padding: 1px 3px; border-radius: 2px; }
+  .map .hud { position: absolute; left: 8px; top: 8px; display: flex; gap: 4px; }
+  .map .hud span { font-size: 9px; font-weight: 700; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; color: var(--txt-2); box-shadow: var(--shadow); }
+
+  .driver { padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; overflow-y: auto; min-height: 0; }
+  .dhead { display: flex; align-items: center; gap: 8px; }
+  .dhead .av { width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 10px; font-weight: 800; border: 1px solid var(--accent-line); flex-shrink: 0; }
+  .dhead .nm { font-size: 12.5px; font-weight: 750; }
+  .dhead .pl { font-size: 9.5px; color: var(--muted); }
+  .dstat { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; font-weight: 750; padding: 2px 5px; border-radius: 4px; margin-left: auto; }
+  .dstat.drive { background: var(--green-soft); color: var(--green); }
+  .dstat.break { background: var(--amber-soft); color: var(--amber); }
+  .dstat.load { background: var(--blue-soft); color: var(--blue); }
+  .dstat.off { background: var(--surface-3); color: var(--muted); }
+  .droute { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: var(--surface-2); }
+  .droute b { font-size: 10.5px; color: var(--txt); font-weight: 800; }
+  .droute span { color: var(--txt-2); }
+  .hosbars { display: flex; flex-direction: column; gap: 7px; }
+  .hosbar .l { display: flex; justify-content: space-between; font-size: 9.5px; color: var(--txt-2); margin-bottom: 3px; }
+  .hosbar .l b { font-variant-numeric: tabular-nums; color: var(--txt); font-weight: 700; }
+  .hosbar .t { height: 4px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+  .hosbar .t i { display: block; height: 100%; border-radius: 99px; background: var(--green); }
+  .hosbar.warn .t i { background: var(--amber); }
+  .hosbar.danger .t i { background: var(--red); }
+  .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .mini div { border: 1px solid var(--line); border-radius: 7px; padding: 6px 7px; background: var(--surface-2); }
+  .mini .k { font-size: 8px; letter-spacing: .08em; text-transform: uppercase; font-weight: 750; color: var(--muted); }
+  .mini .v { font-size: 11.5px; font-weight: 700; margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .acts { display: flex; gap: 6px; }
+  .acts .btn { flex: 1; justify-content: center; }
+
+  /* Dock */
+  .dock { height: 158px; flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; transition: height .16s ease; }
+  .dock.collapsed { height: 33px !important; max-height: 33px !important; flex: 0 0 33px !important; overflow: hidden; }
+  .dock.collapsed .dock-body { display: none; }
+  .dock-toggle { margin-left: 6px; width: 22px; height: 20px; padding: 0; border-radius: 5px; border: 1px solid var(--line); display: inline-grid; place-items: center; line-height: 0; color: var(--txt-2); }
+  .dock-toggle:hover { background: var(--surface-3); }
+  .dock.collapsed .dock-toggle svg { transform: rotate(180deg); }
+
+  /* Side panel: details or map, closable */
+  .side-body { position: relative; flex: 1; min-height: 0; display: flex; }
+  .side-body > .driver { flex: 1; }
+  .mapside { position: absolute; inset: 0; background: var(--surface); display: flex; }
+  .mapside[hidden] { display: none; }
+  .mapside .map { flex: 1; height: auto; border: 0; }
+  .side[hidden] { display: none; }
+  .work.no-side { grid-template-columns: 272px minmax(0, 1fr); }
+
+  /* Map opens on demand, over the timeline */
+  .work { position: relative; }
+  .mapwrap { position: absolute; inset: 0; z-index: 30; background: var(--surface); display: flex; flex-direction: column; }
+  .mapwrap[hidden] { display: none; }
+  .mhead { height: 40px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  .mhead h2 { margin: 0; font-size: 11.5px; font-weight: 700; }
+  .mapwrap .map { flex: 1; height: auto; border-bottom: 0; }
+
+  /* Timeline: hour rails, working-hour shading, current-hour marker */
+  .lane { background-image: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px calc(100% / 24)); }
+  .shade { position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: none; background: rgba(120, 128, 140, .07); }
+  .nowlabel { position: absolute; z-index: 4; top: 3px; transform: translateX(-50%); font-size: 8.5px; font-weight: 800; color: #fff; background: var(--accent); border-radius: 4px; padding: 1px 4px; pointer-events: none; }
+  .dock-head { height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+  .dock-head button { height: 24px; padding: 0 8px; border-radius: 5px; font-size: 10.5px; font-weight: 650; color: var(--muted); }
+  .dock-head button[aria-pressed="true"] { background: var(--surface-3); color: var(--txt); }
+  .dock-head .r { margin-left: auto; font-size: 9.5px; color: var(--muted); }
+  .dock-body { overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  thead th { position: sticky; top: 0; background: var(--surface-2); text-align: left; font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 750; padding: 5px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  tbody td { padding: 5px 10px; border-bottom: 1px solid var(--line); color: var(--txt-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tbody tr:hover { background: var(--surface-2); }
+  tbody td b { color: var(--txt); font-weight: 700; }
+
+  .status { height: 26px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 14px; background: var(--surface-2); border-top: 1px solid var(--line); font-size: 9.5px; color: var(--muted); }
+  .status .lg { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .status .sw { width: 7px; height: 3px; border-radius: 1px; }
+
+  @media (max-width: 1360px) {
+    .work { grid-template-columns: var(--pool-w, 244px) minmax(0, 1fr) var(--side-w, 316px); }
+  }
+  /* Below this width the two side panels would squeeze the timeline to nothing. */
+  @media (max-width: 1120px) {
+    .work { grid-template-columns: var(--pool-w, 232px) minmax(0, 1fr); }
+    .side { display: none; }
+    /* Opened from the toolbar it slides over the timeline instead of vanishing */
+    .side.open {
+      display: flex; position: absolute; top: 0; right: 0; bottom: 0;
+      width: var(--side-w, 344px); max-width: var(--side-w, 344px); flex: 0 0 var(--side-w, 344px);
+      z-index: 25; border-left: 1px solid var(--line); box-shadow: var(--shadow-lg);
+    }
+    .side.open .mapside, .side.open .side-body { min-width: 0; }
+    #rzSide { display: none; }
+  }
+  /* Narrow: keep the timeline readable instead of collapsing it */
+  @media (max-width: 1160px) {
+    .hour:nth-child(even) { visibility: hidden; }
+  }
+  @media (max-width: 900px) {
+    .hour:nth-child(3n+2) { visibility: hidden; }
+    .stat small { display: none; }
+  }
+  @media (max-width: 860px) {
+    .work { grid-template-columns: minmax(0, 1fr); }
+    .work > .panel:first-child { display: none; }
+    .ptitle, .search, .seg, #grp { display: none; }
+    .toolbar { flex-wrap: nowrap; height: 48px; padding: 0 10px; overflow-x: auto; }
+    .datebox { flex-shrink: 0; }
+    .datebox .lbl { white-space: nowrap; font-size: 10.5px; }
+    .toolbar .btn { flex-shrink: 0; }
+    .dock { height: 148px; }
+    .stat { padding: 0 9px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail">
+    <div class="mark">H</div>
+    <button class="on" data-icon="grid"></button>
+    <button data-icon="box"></button>
+    <button data-icon="route"></button>
+    <button data-icon="truck"></button>
+    <button data-icon="user"></button>
+    <button data-icon="chart"></button>
+    <div class="sp"></div>
+    <button id="themeBtn" data-icon="moon"></button>
+  </nav>
+
+  <div class="col">
+    <header class="appbar">
+      <span class="brand">HapCargo</span>
+      <nav>
+        <button>Panou</button><button class="on">Planificare</button><button>Curse</button><button>Flotă</button><button>Facturare</button>
+      </nav>
+      <div class="spacer"></div>
+      <button class="btn icon" data-icon="alert"></button>
+      <span class="user"><i>AD</i> Andrei D.</span>
+    </header>
+
+    <div class="toolbar">
+      <div class="ptitle">
+        <h1>Planificare</h1>
+        <p id="sub">13 nov 2026 · 6 camioane · 3 curse azi</p>
+      </div>
+      <div class="seg" id="seg"><button aria-pressed="true">Zi</button><button>Săptămână</button></div>
+      <div class="datebox">
+        <button data-icon="left"></button><span class="lbl">13 nov 2026</span><button data-icon="right"></button>
+        <button class="today">Azi</button>
+      </div>
+      <div class="search"><span data-icon="search"></span><input placeholder="Caută cursă, camion, client…" /><kbd>Ctrl K</kbd></div>
+      <select class="btn" id="grp"><option>Camion</option><option>Șofer</option><option>Remorcă</option></select>
+      <div class="spacer"></div>
+      <button class="btn" data-icon="filter">Filtre</button>
+      <button class="btn" id="mapBtn" data-icon="pin">Hartă</button>
+      <button class="btn" data-icon="spark">Sugestii <span class="badge">4</span></button>
+      <button class="btn icon" data-icon="more"></button>
+      <button class="btn primary">Transport nou</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="work">
+      <div class="resizer" id="rzPool" title="Traag pentru a ajusta lățimea comenzilor"></div>
+      <div class="resizer" id="rzSide" title="Traag pentru a ajusta lățimea panoului"></div>
+      <section class="panel">
+        <div class="phead"><h2>Comenzi neasignate</h2><span class="cnt" id="poolCount">6</span><div class="spacer"></div><button class="btn icon" data-icon="alert"></button></div>
+        <div class="pool-tabs"><button aria-pressed="true">Toate</button><button>Urgente</button><button>Azi</button></div>
+        <div class="pool-list" id="pool"></div>
+      </section>
+
+      <section class="panel board" id="board"></section>
+
+      <aside class="panel side" id="side">
+        <div class="phead">
+          <h2 id="sideTitle">Detalii cursă</h2>
+          <span class="tag green" id="sideTag">live</span>
+          <div class="spacer"></div>
+          <button class="btn icon" id="sideMapBtn" data-icon="pin" title="Hartă"></button>
+          <button class="btn icon" id="sideClose" data-icon="close" title="Închide panoul"></button>
+        </div>
+        <div class="side-body">
+          <div class="driver" id="driver"></div>
+          <div class="mapside" id="mapside" hidden>
+            <div class="map" id="map">
+              <div class="tiles" id="tiles"></div>
+              <svg class="overlay" id="routes" preserveAspectRatio="none"></svg>
+              <div class="hud"><span id="mapHud">3 curse active</span></div>
+              <div class="attrib">© OpenStreetMap</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <section class="dock">
+      <div class="dock-head" id="dockHead">
+        <button aria-pressed="true" data-tab="trips">Curse</button>
+        <button data-tab="orders">Comenzi</button>
+        <button data-tab="stops">Opriri</button>
+        <button data-tab="costs">Costuri</button>
+        <button class="dock-toggle" id="dockToggle" title="Strânge / extinde">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <span class="r" id="dockInfo" style="margin-left:auto">7 curse · 13 nov</span>
+      </div>
+      <div class="dock-body" id="dockBody"></div>
+    </section>
+
+    <footer class="status">
+      <span class="lg"><i class="sw" style="background:var(--blue)"></i> Încărcare</span>
+      <span class="lg"><i class="sw" style="background:var(--green)"></i> Condus</span>
+      <span class="lg"><i class="sw" style="background:var(--line-2)"></i> Așteptare</span>
+      <span class="lg"><i class="sw" style="background:var(--accent)"></i> Descărcare</span>
+      <span>Sincronizat acum 12s</span>
+    </footer>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  box: '<path d="M12 3l8 4.6v8.8L12 21l-8-4.6V7.6L12 3z"/><path d="M4 7.6l8 4.6 8-4.6M12 12.2V21"/>',
+  route: '<circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H14a4 4 0 0 0 0-8H9.5a4 4 0 0 1 0-8H11"/>',
+  truck: '<path d="M3 7h10v9H3z"/><path d="M13 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.5"/><circle cx="17" cy="18" r="1.5"/>',
+  user: '<circle cx="12" cy="8" r="3.4"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  search: '<circle cx="11" cy="11" r="6.4"/><path d="M20 20l-3.4-3.4"/>',
+  pin: '<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.2"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
+  alert: '<path d="M12 3l9 16H3z"/><path d="M12 9.5v4M12 16.5h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>',
+  right: '<path d="M9 5l7 7-7 7"/>',
+  moon: '<path d="M20 14a8 8 0 1 1-9-9 6.5 6.5 0 0 0 9 9z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+  spark: '<path d="M12 3l1.7 5L19 9.7l-5.3 1.7L12 16.5l-1.7-5.1L5 9.7l5.3-1.7z"/>',
+  phone: '<path d="M5 4h3l2 5-2 1.5a11 11 0 0 0 5.5 5.5L15 14l5 2v3a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
+  msg: '<path d="M4 5h16v11H9l-5 4z"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+const icon = (n, s = 13) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
+const hydrate = () => document.querySelectorAll('[data-icon]').forEach(el => {
+  if (el.dataset.done) return;
+  el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+  el.dataset.done = '1';
+});
+
+/* ── Data ────────────────────────────────────────────────────────────── */
+const MIN = 60000;
+const day = (h, m = 0) => new Date(2026, 10, 13, h, m);
+
+const resources = [
+  { id: 't1', plate: 'AR 67 WT', brand: 'Renault T480', trailer: 'VL 61 TWZ', driver: 'Gabriel Constantin', status: 'drive', drivenMin: 272, usedLoad: 7.2, capacityT: 21.2, utilisation: 34, lastGps: 'Bruxelles, acum 3 min', dailyRest: 9.5 },
+  { id: 't2', plate: 'BN 59 XUL', brand: 'Volvo FH 500', trailer: 'B 18 GIP', driver: 'Ion Florea', status: 'drive', drivenMin: 402, usedLoad: 2.5, capacityT: 21.2, utilisation: 12, lastGps: 'Utrecht, acum 1 min', dailyRest: 11 },
+  { id: 't3', plate: 'CJ 33 ZTF', brand: 'Volvo FH 500', trailer: 'TR 95 XDT', driver: 'Grigore Petru', status: 'off', drivenMin: 0, usedLoad: 0, capacityT: 22, utilisation: 0, lastGps: 'Cluj, acum 2 h', dailyRest: 24 },
+  { id: 't4', plate: 'CJ 40 GRN', brand: 'DAF CF 340', trailer: 'PH 62 YXE', driver: 'Cătălin Stan', status: 'load', drivenMin: 96, usedLoad: 0, capacityT: 18, utilisation: 0, lastGps: 'București, acum 8 min', dailyRest: 9 },
+  { id: 't5', plate: 'BH 12 ABC', brand: 'Mercedes Actros', trailer: 'BH 44 RTE', driver: 'Sorin Popa', status: 'break', drivenMin: 318, usedLoad: 0, capacityT: 24, utilisation: 0, lastGps: 'Timișoara, acum 24 min', dailyRest: 10.5 },
+  { id: 't6', plate: 'TM 88 XYZ', brand: 'Scania R450', trailer: 'TM 12 KLD', driver: 'Andrei Luca', status: 'drive', drivenMin: 487, usedLoad: 14.6, capacityT: 24, utilisation: 61, lastGps: 'Arad, acum 6 min', dailyRest: 9 },
+];
+
+const trips = [
+  { id: 'TRP-0007', resourceId: 't1', from: 'Ecully', to: 'Soest', start: day(0), end: day(20), km: 714, status: 'active', risk: 'warn', progress: .42,
+    segs: [['load', 10], ['drive', 62], ['unload', 22], ['wait', 6]], eta: '20:00',
+    stops: [{ city: 'Ecully', type: 'Încărcare', win: '00:00–08:30', state: 'done' }, { city: 'Soest', type: 'Descărcare', win: '15:00–20:00', state: 'next' }],
+    costs: { fuel: 486, tolls: 132, driver: 420 } },
+  { id: 'TRP-0008', resourceId: 't2', from: 'Rotterdam', to: 'Ploiești', start: day(6), end: day(14, 30), km: 2145, status: 'active', risk: 'ok', progress: .18,
+    segs: [['load', 8], ['drive', 70], ['wait', 8], ['unload', 14]], eta: '14:30',
+    stops: [{ city: 'Rotterdam', type: 'Încărcare', win: '06:00–09:00', state: 'done' }, { city: 'Ploiești', type: 'Descărcare', win: '10:00–14:30', state: 'next' }],
+    costs: { fuel: 1430, tolls: 388, driver: 640 } },
+  { id: 'TRP-0009', resourceId: 't6', from: 'Timișoara', to: 'Utrecht', start: day(14), end: day(23, 59), km: 1683, status: 'planned', risk: 'late', progress: 0,
+    segs: [['load', 12], ['drive', 68], ['unload', 20]], eta: '09:00 (+2z)',
+    stops: [{ city: 'Timișoara', type: 'Încărcare', win: '14:00–17:00', state: 'next' }, { city: 'Arad', type: 'Încărcare', win: '18:30–19:30', state: 'pending' }, { city: 'Utrecht', type: 'Descărcare', win: '06:00–09:00', state: 'pending' }],
+    costs: { fuel: 1132, tolls: 302, driver: 520 } },
+  { id: 'TRP-0010', resourceId: 't4', from: 'București', to: 'Eindhoven', start: day(5), end: day(23, 30), km: 2288, status: 'planned', risk: 'ok', progress: 0,
+    segs: [['load', 14], ['drive', 70], ['unload', 16]], eta: '18:00 (+3z)',
+    stops: [{ city: 'București', type: 'Încărcare', win: '05:00–08:00', state: 'pending' }, { city: 'Eindhoven', type: 'Descărcare', win: '14:00–18:00', state: 'pending' }],
+    costs: { fuel: 1520, tolls: 410, driver: 700 } },
+  { id: 'TRP-0011', resourceId: 't1', from: 'Soest', to: 'Hamburg', start: day(8), end: day(19), km: 372, status: 'planned', risk: 'ok', progress: 0,
+    segs: [['load', 16], ['drive', 64], ['unload', 20]], eta: '19:00',
+    stops: [{ city: 'Soest', type: 'Încărcare', win: '08:00–10:00', state: 'pending' }, { city: 'Hamburg', type: 'Descărcare', win: '16:00–19:00', state: 'pending' }],
+    costs: { fuel: 254, tolls: 68, driver: 210 } },
+];
+
+const orders = [
+  { id: 'ORD-007', client: 'Baltic Express', from: 'Eindhoven', to: 'Brașov', pallets: 33, weight: 10791, ldm: 13.2, p: 'urgent', type: 'FTL' },
+  { id: 'ORD-026', client: 'LogiRom Internațional', from: 'Ploiești', to: 'Rotterdam', pallets: 26, weight: 14421, ldm: 10.4, p: 'high', type: 'FTL' },
+  { id: 'ORD-028', client: 'RomCargo', from: 'Timișoara', to: 'Utrecht', pallets: 18, weight: 14630, ldm: 7.2, p: 'normal', type: 'FTL', adr: true },
+  { id: 'ORD-030', client: 'Dunărea Trans', from: 'Bacău', to: 'Hamburg', pallets: 33, weight: 10560, ldm: 13.2, p: 'normal', type: 'DEDICATED' },
+  { id: 'ORD-027', client: 'FastTrans Euro', from: 'Cluj-Napoca', to: 'Amsterdam', pallets: 16, weight: 11510, ldm: 6.4, p: 'high', type: 'LTL' },
+  { id: 'ORD-029', client: 'Baltic Express', from: 'București', to: 'Eindhoven', pallets: 18, weight: 8502, ldm: 7.2, p: 'urgent', type: 'FTL' },
+];
+
+const GEO = {
+  Ecully: [45.77, 4.77], Soest: [51.57, 8.11], Rotterdam: [51.92, 4.48], Ploiești: [44.94, 26.02],
+  Timișoara: [45.75, 21.23], Utrecht: [52.09, 5.12], București: [44.43, 26.10], Eindhoven: [51.44, 5.48],
+  Hamburg: [53.55, 9.99], Bacău: [46.57, 26.91], Cluj: [46.77, 23.6], Amsterdam: [52.37, 4.90], Arad: [46.17, 21.32], Bruxelles: [50.85, 4.35],
+};
+
+const state = { theme: 'light', selected: 'TRP-0008', tab: 'trips', risk: 'all' };
+const byId = id => resources.find(r => r.id === id);
+const tripById = id => trips.find(t => t.id === id);
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const nf = n => new Intl.NumberFormat('ro-RO').format(Math.round(n));
+const hourPct = d => ((d.getHours() * 60 + d.getMinutes()) / 1440) * 100;
+const hosPct = r => Math.min(1, r.drivenMin / 540);
+const hosColor = r => hosPct(r) > .9 ? 'var(--red)' : hosPct(r) > .75 ? 'var(--amber)' : 'var(--green)';
+
+/* ── Stats ───────────────────────────────────────────────────────────── */
+function renderStats() {
+  const km = trips.reduce((s, t) => s + t.km, 0);
+  const active = trips.filter(t => t.status === 'active').length;
+  const risk = trips.filter(t => t.risk !== 'ok').length;
+  document.getElementById('stats').innerHTML = `
+    <button class="stat"><i class="dot"></i>Planificate<b>${trips.length}</b><small>${nf(km)} km</small></button>
+    <button class="stat"><i class="dot" style="background:var(--amber)"></i>Neasignate<b>${orders.length}</b><small>2 urgente</small></button>
+    <button class="stat"><i class="dot" style="background:var(--red)"></i>Atenție<b>${risk}</b><small>ferestre la limită</small></button>
+    <button class="stat"><i class="dot" style="background:var(--green)"></i>În cursă<b>${active}</b><small>camioane pe drum</small></button>`;
+}
+
+/* ── Pool ────────────────────────────────────────────────────────────── */
+function renderPool() {
+  document.getElementById('pool').innerHTML = orders.map(o => `
+    <article class="order" data-p="${o.p}">
+      <div class="k">${o.client}${o.p === 'urgent' ? '<span class="tag red">urgent</span>' : o.p === 'high' ? '<span class="tag amber">prioritar</span>' : ''}${o.adr ? '<span class="tag blue">ADR</span>' : ''}</div>
+      <div class="ref">${o.id}</div>
+      <div class="rt">${o.from} → ${o.to}</div>
+      <div class="mt"><span>${o.pallets} plt</span><span>${nf(o.weight)} kg</span><span>${o.ldm} LDM</span><span class="t">${o.type}</span></div>
+    </article>`).join('');
+  document.getElementById('poolCount').textContent = orders.length;
+}
+
+/* ── Board ───────────────────────────────────────────────────────────── */
+function renderBoard() {
+  const cols = '212px repeat(24, minmax(0, 1fr))';
+  const head = `<div class="grid-head" style="grid-template-columns:${cols}">
+    <div class="corner">Camion · șofer</div>
+    ${Array.from({ length: 24 }, (_, h) => `<div class="hour ${h < 6 || h > 21 ? 'night' : ''} ${h === new Date().getHours() ? 'now' : ''}">${pad(h)}</div>`).join('')}
+  </div>`;
+
+  const rows = resources.map(r => {
+    const list = trips.filter(t => t.resourceId === r.id);
+    const lanes = list.length > 1 ? 2 : 1;
+    return `<div class="row" style="grid-template-columns:${cols};min-height:${lanes > 1 ? 84 : 72}px">
+      <div class="truck">
+        <span class="plate">${r.plate}</span>
+        <span class="who"><i class="st ${r.status}"></i>${r.driver}</span>
+        <span class="load"><span class="bar"><i style="width:${r.utilisation}%"></i></span>${r.usedLoad}/${r.capacityT} t · ${r.utilisation}%</span>
+        <span class="hos">
+          <span class="ring">
+            <svg width="34" height="34" viewBox="0 0 34 34">
+              <circle cx="17" cy="17" r="14" fill="none" stroke="var(--surface-3)" stroke-width="3"/>
+              <circle cx="17" cy="17" r="14" fill="none" stroke="${hosColor(r)}" stroke-width="3" stroke-linecap="round"
+                stroke-dasharray="${2 * Math.PI * 14}" stroke-dashoffset="${2 * Math.PI * 14 * (1 - hosPct(r))}"/>
+            </svg>
+            <span>${Math.floor((540 - r.drivenMin) / 60)}h${pad((540 - r.drivenMin) % 60)}</span>
+          </span>
+          <span class="cap">rămas</span>
+        </span>
+      </div>
+      <div class="lane">
+        ${list.map((t, i) => {
+          const left = hourPct(t.start), right = hourPct(t.end) > left ? hourPct(t.end) : 100;
+          const width = Math.max(3, right - left);
+          const tone = t.risk === 'late' ? 'late' : t.risk === 'warn' ? 'warn' : t.status === 'active' ? 'active' : 'planned';
+          const label = { late: 'Risc', warn: 'La limită', active: 'În cursă', planned: 'Planificat' }[tone];
+          return `<button class="trip s-${tone}" data-trip="${t.id}" data-sel="${state.selected === t.id ? 1 : 0}"
+            style="left:calc(${left}% + 2px);width:calc(${width}% - 4px);top:${4 + i * 40}px;bottom:${list.length > 1 ? (list.length - 1 - i) * 40 + 4 : 4}px">
+            <span class="top"><span class="id">#${t.id.slice(-4)}</span>
+              <span class="card-status ${tone}"><i></i>${label}</span>
+              <span class="route">${t.from} → ${t.to}</span>
+            </span>
+            <span class="segs">${t.segs.map(([k, w]) => `<i class="s-${k}" style="width:${w}%"></i>`).join('')}</span>
+            <span class="foot">${fmtTime(t.start)}–${fmtTime(t.end)} · ${nf(t.km)} km<span class="eta">ETA ${t.eta}</span></span>
+            ${t.status === 'active' ? `<i class="marker" style="left:${Math.round(t.progress * 100)}%"></i>` : ''}
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+
+  const now = hourPct(new Date());
+  const nowLabel = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
+  document.getElementById('board').innerHTML = head + `<div style="position:relative">
+    <div class="shade" style="left:212px;width:calc((100% - 212px) * .25)"></div>
+    <div class="shade" style="left:calc(212px + (100% - 212px) * .9167);right:0"></div>
+    ${rows}
+    <div class="nowline" style="left:calc(212px + (100% - 212px) * ${now / 100})"></div>
+    <div class="nowlabel" style="left:calc(212px + (100% - 212px) * ${now / 100})">${nowLabel}</div>
+  </div>`;
+  document.getElementById('sub').textContent = '13 nov 2026 · 6 camioane · 3 curse azi';
+}
+
+/* ── Map (OSM tiles + routes) ─────────────────────────────────────────── */
+const Z = 4, TS = 256, WORLD = TS * Math.pow(2, Z);
+const proj = ([lat, lon]) => {
+  const x = (lon + 180) / 360 * WORLD;
+  const s = Math.sin(lat * Math.PI / 180);
+  const y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * WORLD;
+  return { x, y };
+};
+
+let mapOrigin = null;
+function renderMap() {
+  const box = document.getElementById('map');
+  if (!box || box.offsetWidth === 0) return false;
+  const w = box.offsetWidth, h = box.offsetHeight;
+  const center = proj([49.6, 12.4]);
+  mapOrigin = { x: center.x - w / 2, y: Math.min(center.y - h / 2, proj([58.4, 0])[1]) + Math.max(0, center.y - h / 2 - proj([58.4, 0])[1]) };
+  mapOrigin = { x: center.x - w / 2, y: center.y - h / 2 };
+  const toXY = city => { const p = proj(GEO[city]); return { x: p.x - mapOrigin.x, y: p.y - mapOrigin.y }; };
+
+  const tiles = document.getElementById('tiles');
+  tiles.innerHTML = '';
+  const tx0 = Math.floor(mapOrigin.x / TS), ty0 = Math.floor(mapOrigin.y / TS);
+  for (let tx = tx0; tx <= tx0 + Math.ceil(w / TS); tx++) {
+    for (let ty = ty0; ty <= ty0 + Math.ceil(h / TS); ty++) {
+      const img = new Image();
+      img.src = `https://tile.openstreetmap.org/${Z}/${tx}/${ty}.png`;
+      img.style.left = `${tx * TS - mapOrigin.x}px`;
+      img.style.top = `${ty * TS - mapOrigin.y}px`;
+      tiles.appendChild(img);
+    }
+  }
+
+  const svg = document.getElementById('routes');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('width', w); svg.setAttribute('height', h);
+  const colors = { active: 'var(--green)', planned: 'var(--blue)' };
+  let paths = '';
+  let labels = '';
+  const seen = new Set();
+
+  trips.forEach(t => {
+    const a = toXY(t.from), b = toXY(t.to);
+    const sel = state.selected === t.id;
+    const lift = Math.min(90, Math.abs(b.x - a.x) * .16 + 16);
+    paths += `<path d="M${a.x} ${a.y} Q${(a.x + b.x) / 2} ${(a.y + b.y) / 2 - lift} ${b.x} ${b.y}" fill="none"
+      stroke="${sel ? 'var(--accent)' : colors[t.status]}" stroke-width="${sel ? 2.6 : 1.8}"
+      stroke-linecap="round" opacity="${sel ? .95 : .5}"/>`;
+    [a, b].forEach(p => {
+      paths += `<circle cx="${p.x}" cy="${p.y}" r="3" fill="#fff" stroke="${sel ? 'var(--accent)' : colors[t.status]}" stroke-width="1.8"/>`;
+    });
+    [t.from, t.to].forEach(city => {
+      if (seen.has(city)) return;
+      seen.add(city);
+      const p = toXY(city);
+      labels += `<div class="label" style="left:${p.x}px;top:${p.y}px">${city}</div>`;
+    });
+  });
+  svg.innerHTML = paths;
+  box.querySelectorAll('.label').forEach(n => n.remove());
+  box.insertAdjacentHTML('beforeend', labels);
+  const active = trips.filter(t => t.status === 'active').length;
+  const hud = document.getElementById('mapHud');
+  if (hud) hud.textContent = `${active} curse active · ${trips.length} planificate`;
+  const cnt = document.getElementById('mapCount');
+  if (cnt) cnt.textContent = `${trips.length} curse`;
+  return true;
+}
+
+/* ── Driver panel ─────────────────────────────────────────────────────── */
+function renderDriver() {
+  const trip = tripById(state.selected) || trips[0];
+  const r = byId(trip.resourceId);
+  const remain = 540 - r.drivenMin;
+  const statusText = { drive: 'la volan', break: 'pauză', load: 'încărcare', off: 'offline' }[r.status];
+  const cost = Object.values(trip.costs).reduce((a, b) => a + b, 0);
+  document.getElementById('driver').innerHTML = `
+    <div class="dhead">
+      <span class="av">${r.driver.split(' ').map(x => x[0]).join('').slice(0, 2)}</span>
+      <div><div class="nm">${r.driver}</div><div class="pl">${r.plate} · ${r.trailer}</div></div>
+      <span class="dstat ${r.status}">${statusText}</span>
+    </div>
+    <div class="droute"><b>${trip.id}</b><span>${trip.from} → ${trip.to}</span><span style="margin-left:auto;font-weight:700;color:var(--txt-2)">ETA ${trip.eta}</span></div>
+    <div class="hosbars">
+      <div class="hosbar ${hosPct(r) > .9 ? 'danger' : hosPct(r) > .75 ? 'warn' : ''}">
+        <div class="l"><span>Condus azi</span><b>${Math.floor(r.drivenMin / 60)}h ${pad(r.drivenMin % 60)}m / 9h</b></div>
+        <div class="t"><i style="width:${Math.round(hosPct(r) * 100)}%"></i></div>
+      </div>
+      <div class="hosbar">
+        <div class="l"><span>Repaus zilnic</span><b>${r.dailyRest} h</b></div>
+        <div class="t"><i style="width:${Math.round(r.dailyRest / 11 * 100)}%;background:var(--blue)"></i></div>
+      </div>
+    </div>
+    <div class="mini">
+      <div><div class="k">Rămas</div><div class="v" style="color:${remain < 90 ? 'var(--red)' : 'var(--txt)'}">${Math.floor(remain / 60)}h ${pad(remain % 60)}m</div></div>
+      <div><div class="k">Încărcare</div><div class="v">${Math.round(trip.progress * 100)}%</div></div>
+      <div><div class="k">Km</div><div class="v">${nf(trip.km)}</div></div>
+    </div>
+    <div class="mini" style="grid-template-columns:1fr 1fr">
+      <div><div class="k">Venit</div><div class="v">${nf(trip.revenue || Math.round(cost * 1.42))} €</div></div>
+      <div><div class="k">Cost</div><div class="v">${nf(cost)} €</div></div>
+    </div>
+    <div style="font-size:10px;color:var(--muted)">Ultima poziție: ${r.lastGps}</div>
+    <div class="acts">
+      <button class="btn">${icon('phone')} Sună</button>
+      <button class="btn">${icon('msg')} Mesaj</button>
+      <button class="btn" data-open-map>${icon('pin')} Hartă</button>
+    </div>`;
+}
+
+/* ── Dock ─────────────────────────────────────────────────────────────── */
+function renderDock() {
+  const body = document.getElementById('dockBody');
+  if (state.tab === 'trips') {
+    body.innerHTML = `<table><thead><tr><th>Cursă</th><th>Camion</th><th>Șofer</th><th>Rută</th><th>Plecare</th><th>ETA</th><th>Km</th><th>Status</th></tr></thead><tbody>
+      ${trips.map(t => { const r = byId(t.resourceId); return `<tr data-trip="${t.id}">
+        <td><b>${t.id}</b></td><td>${r.plate}</td><td>${r.driver}</td><td>${t.from} → ${t.to}</td>
+        <td>${fmtTime(t.start)}</td><td>${t.eta}</td><td>${nf(t.km)}</td>
+        <td><span class="tag ${t.risk === 'late' ? 'red' : t.risk === 'warn' ? 'amber' : t.status === 'active' ? 'green' : 'grey'}">${t.risk === 'late' ? 'risc' : t.risk === 'warn' ? 'limită' : t.status === 'active' ? 'activ' : 'plan'}</span></td></tr>`; }).join('')}
+    </tbody></table>`;
+  } else if (state.tab === 'orders') {
+    body.innerHTML = `<table><thead><tr><th>Comandă</th><th>Client</th><th>Rută</th><th>Paleți</th><th>Greutate</th><th>LDM</th><th>Prioritate</th><th>Tip</th></tr></thead><tbody>
+      ${orders.map(o => `<tr><td><b>${o.id}</b></td><td>${o.client}</td><td>${o.from} → ${o.to}</td><td>${o.pallets}</td><td>${nf(o.weight)} kg</td><td>${o.ldm}</td>
+      <td><span class="tag ${o.p === 'urgent' ? 'red' : o.p === 'high' ? 'amber' : 'grey'}">${o.p === 'urgent' ? 'urgent' : o.p === 'high' ? 'prioritar' : 'normal'}</span></td><td>${o.type}</td></tr>`).join('')}
+    </tbody></table>`;
+  } else if (state.tab === 'stops') {
+    body.innerHTML = `<table><thead><tr><th>Cursă</th><th>#</th><th>Tip</th><th>Oraș</th><th>Fereastră</th><th>Stare</th></tr></thead><tbody>
+      ${trips.flatMap(t => t.stops.map((s, i) => `<tr><td><b>${t.id}</b></td><td>${i + 1}</td><td>${s.type}</td><td>${s.city}</td><td>${s.win}</td><td>${s.state === 'done' ? 'gata' : s.state === 'next' ? 'următor' : '—'}</td></tr>`)).join('')}
+    </tbody></table>`;
+  } else {
+    body.innerHTML = `<table><thead><tr><th>Cursă</th><th>Combustibil</th><th>Taxe</th><th>Șofer</th><th>Total cost</th><th>Venit</th><th>Marjă</th></tr></thead><tbody>
+      ${trips.map(t => { const c = Object.values(t.costs).reduce((a, b) => a + b, 0); const rev = t.revenue || Math.round(c * 1.42); return `<tr>
+        <td><b>${t.id}</b></td><td>${nf(t.costs.fuel)} €</td><td>${nf(t.costs.tolls)} €</td><td>${nf(t.costs.driver)} €</td>
+        <td>${nf(c)} €</td><td>${nf(rev)} €</td><td style="color:${rev - c > 0 ? 'var(--green)' : 'var(--red)'}">${nf(rev - c)} €</td></tr>`; }).join('')}
+    </tbody></table>`;
+  }
+  document.getElementById('dockInfo').textContent = { trips: '7 curse · 13 nov', orders: '6 comenzi neasignate', stops: '13 opriri', costs: 'marjă pe cursă' }[state.tab];
+}
+
+function renderAll() {
+  renderStats(); renderPool(); renderBoard(); renderMap(); renderDriver(); renderDock(); hydrate();
+}
+
+/* ── Wiring ──────────────────────────────────────────────────────────── */
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-open-map]')) { openSide('map'); return; }
+  const trip = e.target.closest('[data-trip]');
+  if (trip) {
+    state.selected = trip.dataset.trip;
+    renderBoard(); renderDriver(); openSide('details');
+    return;
+  }
+  const tab = e.target.closest('[data-tab]');
+  if (tab) {
+    state.tab = tab.dataset.tab;
+    document.querySelectorAll('#dockHead button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === state.tab)));
+    renderDock();
+  }
+});
+const sideEl = document.getElementById('side');
+const mapside = document.getElementById('mapside');
+const workEl = document.querySelector('.work');
+const sideTitle = document.getElementById('sideTitle');
+const sideTag = document.getElementById('sideTag');
+
+function openSide(mode) {
+  sideEl.hidden = false;
+  sideEl.classList.add('open');
+  workEl.classList.remove('no-side');
+  const isMap = mode === 'map';
+  mapside.hidden = !isMap;
+  sideTitle.textContent = isMap ? 'Hartă flotă' : 'Detalii cursă';
+  sideTag.textContent = isMap ? `${trips.length} curse` : 'live';
+  if (isMap) { renderMap(); setTimeout(renderMap, 120); }
+}
+function closeSide() { sideEl.hidden = true; sideEl.classList.remove('open'); workEl.classList.add('no-side'); }
+
+document.getElementById('mapBtn').addEventListener('click', () => openSide('map'));
+document.getElementById('sideMapBtn').addEventListener('click', () => openSide(mapside.hidden ? 'map' : 'details'));
+document.getElementById('sideClose').addEventListener('click', closeSide);
+document.getElementById('dockToggle').addEventListener('click', () => {
+  const dock = document.querySelector('.dock');
+  const collapsed = dock.classList.toggle('collapsed');
+  dock.style.height = collapsed ? '33px' : '158px';
+  dock.style.flex = collapsed ? '0 0 33px' : '0 0 158px';
+  requestAnimationFrame(() => renderBoard());
+});
+
+document.getElementById('themeBtn').addEventListener('click', e => {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = state.theme;
+  e.currentTarget.innerHTML = icon(state.theme === 'light' ? 'moon' : 'sun');
+  renderMap();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.activeElement?.blur(); });
+
+renderAll();
+
+/* ── Resizable columns ───────────────────────────────────────────────── */
+(() => {
+  const work = document.querySelector('.work');
+  const pool = document.getElementById('rzPool');
+  const sideR = document.getElementById('rzSide');
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  let drag = null;
+
+  const px = (name, fallback) => parseFloat(getComputedStyle(work).getPropertyValue(name)) || fallback;
+
+  const begin = (e, kind) => {
+    drag = { kind, x: e.clientX, pool: px('--pool-w', 272), side: px('--side-w', 360) };
+    (kind === 'pool' ? pool : sideR).classList.add('drag');
+    document.body.style.cursor = 'col-resize';
+    e.preventDefault();
+  };
+  pool.addEventListener('pointerdown', e => begin(e, 'pool'));
+  sideR.addEventListener('pointerdown', e => begin(e, 'side'));
+
+  window.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (drag.kind === 'pool') work.style.setProperty('--pool-w', `${clamp(drag.pool + dx, 210, 460)}px`);
+    else work.style.setProperty('--side-w', `${clamp(drag.side - dx, 300, 580)}px`);
+    if (!document.getElementById('mapside').hidden) renderMap();
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!drag) return;
+    drag = null;
+    pool.classList.remove('drag');
+    sideR.classList.remove('drag');
+    document.body.style.cursor = '';
+    renderBoard();
+  });
+
+  /* Double click resets the column */
+  pool.addEventListener('dblclick', () => work.style.removeProperty('--pool-w'));
+  sideR.addEventListener('dblclick', () => work.style.removeProperty('--side-w'));
+})();
+
+window.addEventListener('resize', () => renderMap());
+</script>
+</body>
+</html>

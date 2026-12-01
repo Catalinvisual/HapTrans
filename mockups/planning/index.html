@@ -1,0 +1,2180 @@
+<!doctype html>
+<html lang="ro" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Planificare — HapCargo (machetă)</title>
+<style>
+  /* ── Tokens ───────────────────────────────────────────────────────────── */
+  :root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --surface-2: #fafbfc;
+    --surface-3: #f1f3f6;
+    --border: #e2e6ec;
+    --border-strong: #cfd6df;
+    --text: #0e1626;
+    --text-2: #475569;
+    --muted: #7b8798;
+    --accent: #ff5a00;
+    --accent-weak: #fff2ea;
+    --accent-border: #ffc7a8;
+    --blue: #2563eb;
+    --green: #12854a;
+    --amber: #b45309;
+    --red: #c22b2b;
+    --violet: #6d28d9;
+    --radius: 12px;
+    --shadow-1: 0 1px 2px rgba(15, 23, 42, .06);
+    --shadow-2: 0 8px 24px rgba(15, 23, 42, .12), 0 2px 6px rgba(15, 23, 42, .06);
+    --shadow-card: 0 1px 1px rgba(15, 23, 42, .04), 0 6px 16px -8px rgba(15, 23, 42, .16);
+    --shadow-lift: 0 2px 4px rgba(15, 23, 42, .05), 0 12px 24px -10px rgba(15, 23, 42, .22);
+    --pool-w: 344px;
+    --ring: 0 0 0 3px rgba(255, 90, 0, .18);
+  }
+  [data-theme="dark"] {
+    --bg: #0f1420;
+    --surface: #161c29;
+    --surface-2: #1b2231;
+    --surface-3: #212a3b;
+    --border: #263043;
+    --border-strong: #33405a;
+    --text: #eef2f8;
+    --text-2: #a9b6c9;
+    --muted: #7c8aa0;
+    --accent-weak: rgba(255, 90, 0, .14);
+    --accent-border: rgba(255, 90, 0, .42);
+    --blue: #6b9bff;
+    --green: #3ecf8e;
+    --amber: #f0a848;
+    --red: #ff6b6b;
+    --violet: #a78bfa;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-2: 0 16px 40px rgba(0, 0, 0, .55);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 420px at 12% -10%, rgba(255, 90, 0, .06), transparent 60%),
+      radial-gradient(900px 400px at 92% -18%, rgba(37, 99, 235, .05), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  input, select, textarea { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; border: 2px solid var(--surface); }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ── Shell ────────────────────────────────────────────────────────────── */
+  .app { display: grid; grid-template-columns: 60px minmax(0, 1fr); height: 100vh; }
+  .rail {
+    background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0;
+  }
+  .rail .logo {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--accent); color: #fff; font-weight: 800; font-size: 15px; margin-bottom: 8px;
+  }
+  .rail button {
+    width: 40px; height: 40px; border-radius: 9px; display: grid; place-items: center;
+    color: var(--muted);
+  }
+  .rail button:hover { background: var(--surface-3); color: var(--text); }
+  .rail button.active { background: var(--accent-weak); color: var(--accent); }
+  .rail svg { width: 19px; height: 19px; }
+  .rail .spacer { flex: 1; }
+
+  /* Five tracks: topbar, KPIs, chips, board, dock. The board is the only
+     flexible one, so nothing can push the page below the viewport. */
+  .main { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; overflow: hidden; }
+  .chips[hidden] { display: none; }
+  /* Explicit rows: a hidden chips bar must not shift the board into the
+     flexible track and the dock into an implicit one. */
+  .main > .topbar { grid-row: 1; }
+  .main > .kpis { grid-row: 2; }
+  .main > .chips { grid-row: 3; }
+  .main > .work { grid-row: 4; }
+  .main > .dock { grid-row: 5; }
+
+  /* ── Topbar ───────────────────────────────────────────────────────────── */
+  .topbar {
+    display: flex; align-items: center; gap: 14px; padding: 0 16px; height: 56px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .title { min-width: 0; }
+  .title h1 { margin: 0; font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+  .title p { margin: 1px 0 0; font-size: 11px; color: var(--muted); }
+
+  .seg { display: flex; background: var(--surface-3); border-radius: 8px; padding: 2px; }
+  .seg button {
+    padding: 0 12px; height: 28px; border-radius: 6px; font-size: 12px; font-weight: 650; color: var(--text-2);
+  }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1); }
+
+  .daterange { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .daterange .nav { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); }
+  .daterange .nav:hover { background: var(--surface-3); color: var(--text); }
+  .daterange .label { padding: 0 8px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+  .daterange .today { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 11px; font-weight: 750; color: var(--accent); }
+  .daterange .today:hover { background: var(--accent-weak); }
+
+  .search {
+    position: relative; flex: 1; min-width: 160px; max-width: 420px;
+  }
+  .search input {
+    width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); padding: 0 56px 0 30px; font-size: 12px;
+  }
+  .search input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+  .search svg { position: absolute; left: 9px; top: 9px; width: 14px; height: 14px; color: var(--muted); }
+  .search kbd {
+    position: absolute; right: 8px; top: 8px; font: 600 10px/1 ui-monospace, monospace;
+    color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; background: var(--surface-2);
+  }
+
+  .btn {
+    height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); font-size: 12px; font-weight: 650; color: var(--text-2);
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .btn:hover { color: var(--text); border-color: var(--border-strong); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.05); }
+  .btn.icon { width: 32px; padding: 0; justify-content: center; }
+  .btn[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-weak); color: var(--accent); }
+  .grow { flex: 1; }
+
+  /* ── KPI strip: a bar of numbers, not six cards ────────────────────────── */
+  .kpis {
+    display: flex; align-items: stretch; gap: 1px; background: var(--border);
+    border-bottom: 1px solid var(--border); overflow-x: auto;
+  }
+  .kpi {
+    flex: 1; min-width: 132px; background: var(--surface); padding: 7px 12px;
+    display: flex; flex-direction: column; gap: 1px; text-align: left;
+  }
+  .kpi:hover { background: var(--surface-2); }
+  .kpi.active { background: var(--accent-weak); }
+  .kpi .k { font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .kdot { width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); flex-shrink: 0; }
+  .kdot.up { background: var(--green); }
+  .kdot.warn { background: var(--amber); }
+  .kpi .v { font-size: 17px; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .kpi .v small { font-size: 11px; font-weight: 650; color: var(--muted); margin-left: 3px; }
+  .kpi .d { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .kpi .d.up { color: var(--green); }
+  .kpi .d.warn { color: var(--amber); }
+
+  /* ── Work area ────────────────────────────────────────────────────────── */
+  /* The board owns the width until something is selected: an empty inspector
+     column is 380 px of nothing. Selection opens it, closing gives it back. */
+  .work {
+    position: relative; display: grid; grid-template-columns: var(--pool-w) minmax(0, 1fr);
+    gap: 1px; background: var(--border); min-height: 0;
+    transition: grid-template-columns .18s ease;
+  }
+  .work.has-inspector { grid-template-columns: var(--pool-w) minmax(0, 1fr) 380px; }
+
+  /* Drag handle: the pool is a working width, not a fixed guess. */
+  .pool-resizer {
+    position: absolute; top: 0; bottom: 0; width: 10px; left: calc(var(--pool-w) - 5px);
+    cursor: col-resize; z-index: 8; display: flex; justify-content: center;
+  }
+  .pool-resizer::after {
+    content: ""; width: 2px; height: 100%; background: transparent; transition: background .12s;
+  }
+  .pool-resizer:hover::after, .pool-resizer.dragging::after { background: var(--accent); }
+  body.resizing-pool { cursor: col-resize; user-select: none; }
+  .panel.inspector { display: none; }
+  .work.has-inspector .panel.inspector { display: flex; }
+  .panel { background: var(--surface); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .panel-head {
+    display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 46px;
+    border-bottom: 1px solid var(--border); flex-shrink: 0;
+    background: linear-gradient(180deg, var(--surface), var(--surface-2));
+  }
+  .panel-head h2 { margin: 0; font-size: 12px; font-weight: 750; letter-spacing: -.005em; }
+  .count {
+    min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--surface-3);
+    font-size: 10px; font-weight: 750; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .count.hot { background: var(--accent-weak); color: var(--accent); }
+
+  /* Pool */
+  .pool-tabs { display: flex; gap: 2px; padding: 8px 10px 0; }
+  .pool-tabs button {
+    height: 26px; padding: 0 9px; border-radius: 6px; font-size: 11px; font-weight: 650; color: var(--muted);
+  }
+  .pool-tabs button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+  .pool-list { overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .order {
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+    padding: 9px 11px 9px 13px; display: flex; flex-direction: column; gap: 5px; cursor: grab; position: relative;
+    box-shadow: var(--shadow-card); overflow: hidden;
+    transition: box-shadow .14s ease, transform .14s ease, border-color .14s ease;
+  }
+  .order::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--border-strong);
+  }
+  .order[data-priority="urgent"]::before { background: var(--red); }
+  .order[data-priority="high"]::before { background: var(--amber); }
+  .order:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
+  .order.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .order.dragging { opacity: .45; }
+  .order .row1 { display: flex; align-items: center; gap: 6px; }
+  .order .ref { font-size: 12px; font-weight: 750; letter-spacing: -.01em; }
+  .order .client { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .order .route { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; min-width: 0; }
+  .order .route span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .order .route i { color: var(--muted); font-style: normal; flex-shrink: 0; }
+  .order .meta { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .order .meta svg { width: 12px; height: 12px; color: var(--muted); }
+  .tag {
+    height: 18px; padding: 0 6px; border-radius: 4px; font-size: 9.5px; font-weight: 750;
+    letter-spacing: .03em; text-transform: uppercase; display: inline-flex; align-items: center; gap: 3px;
+    border: 1px solid transparent;
+  }
+  .tag.ftl { background: var(--surface-3); color: var(--text-2); border-color: var(--border); }
+  .tag.hot { background: #fdecec; color: var(--red); border-color: #f7c9c9; }
+  .tag.warn { background: #fdf3e3; color: var(--amber); border-color: #f3ddb5; }
+  .tag.ok { background: #e8f6ee; color: var(--green); border-color: #c6e8d5; }
+  .tag.adr { background: #f3ecfe; color: var(--violet); border-color: #ddd0fb; }
+  [data-theme="dark"] .tag.ftl { background: var(--surface-3); color: var(--text-2); }
+  [data-theme="dark"] .tag.hot { background: rgba(255,107,107,.12); border-color: rgba(255,107,107,.3); }
+  [data-theme="dark"] .tag.warn { background: rgba(240,168,72,.12); border-color: rgba(240,168,72,.3); }
+  [data-theme="dark"] .tag.ok { background: rgba(62,207,142,.12); border-color: rgba(62,207,142,.3); }
+  [data-theme="dark"] .tag.adr { background: rgba(167,139,250,.12); border-color: rgba(167,139,250,.3); }
+  .order .assign {
+    position: absolute; right: 8px; bottom: 8px; height: 24px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface); font-size: 11px; font-weight: 700; color: var(--text-2);
+    opacity: 0; transition: opacity .12s;
+  }
+  .order:hover .assign { opacity: 1; }
+  .order .assign:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Board */
+  .board-scroll { overflow: auto; flex: 1; position: relative; }
+  .grid-head {
+    position: sticky; top: 0; z-index: 6; display: grid; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .grid-head .corner {
+    position: sticky; left: 0; z-index: 7; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 12px; font-size: 10px; font-weight: 750;
+    letter-spacing: .05em; text-transform: uppercase; color: var(--muted); height: 40px;
+  }
+  .grid-head .day {
+    height: 40px; display: flex; flex-direction: column; justify-content: center; gap: 1px;
+    padding: 0 8px; border-right: 1px solid var(--border); min-width: 0;
+  }
+  .grid-head .day b { font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; }
+  .grid-head .day span { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .grid-head .day.today b { color: var(--accent); }
+
+  .row { display: grid; border-bottom: 1px solid var(--border); position: relative; min-height: 80px; }
+  .row:hover .truck-cell { background: var(--surface-2); }
+  .truck-cell {
+    position: sticky; left: 0; z-index: 4; background: var(--surface); border-right: 1px solid var(--border);
+    padding: 8px 10px 8px 12px; display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    cursor: pointer; min-width: 0;
+  }
+  .truck-cell .who { display: flex; align-items: center; gap: 6px; }
+  .avatar {
+    width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+    font-size: 8.5px; font-weight: 800; letter-spacing: .02em; color: var(--accent);
+    background: var(--accent-weak); border: 1px solid var(--accent-border);
+  }
+  .util-label { font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .truck-cell .plate { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 750; letter-spacing: -.01em; }
+  .truck-cell .plate em { font-style: normal; font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .truck-cell .who { font-size: 11px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .truck-cell .util { display: flex; align-items: center; gap: 6px; margin-top: 1px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .dot.green { background: var(--green); }
+  .dot.blue { background: var(--blue); }
+  .dot.amber { background: var(--amber); }
+  .dot.red { background: var(--red); }
+  .dot.grey { background: var(--muted); }
+  .bar { height: 3px; border-radius: 2px; background: var(--surface-3); flex: 1; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 2px; }
+  .lane { position: relative; border-right: 1px solid var(--border); grid-column: 2 / -1; }
+  .lane::before {
+    content: ""; position: absolute; inset: 0; z-index: 0;
+    background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+    background-size: 12.5% 100%; opacity: .55;
+  }
+  /* Weekend reads at a glance: the two right-most days of a week are tinted. */
+  .board.week .lane::after {
+    content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background: linear-gradient(to right, transparent 0 71.4%, rgba(15,23,42,.035) 71.4% 100%);
+  }
+  [data-theme="dark"] .board.week .lane::after { background: linear-gradient(to right, transparent 0 71.4%, rgba(255,255,255,.03) 71.4% 100%); }
+  .row.is-drop .lane { background: var(--accent-weak); }
+
+  .trip {
+    position: absolute; top: 8px; bottom: 8px; z-index: 2; border-radius: 10px;
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    background: linear-gradient(180deg, var(--surface), var(--surface-2));
+    box-shadow: var(--shadow-card);
+    transition: transform .12s ease, box-shadow .12s ease;
+    padding: 5px 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden;
+    cursor: pointer; color: var(--text); text-align: left;
+  }
+  .trip.active { background: var(--accent-weak); border-color: var(--accent-border); border-left-color: var(--accent); }
+  .trip:hover { box-shadow: var(--shadow-1); transform: translateY(-1px); }
+  .trip.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255,90,0,.18); }
+  .trip .t1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .trip .t1 b { font-size: 12px; font-weight: 750; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .t1 .tag { margin-left: auto; }
+  .trip .t2 { font-size: 11px; font-weight: 600; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .t3 { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .t1 .tag { flex-shrink: 0; white-space: nowrap; }
+  /* The card carries its own route: stops, what is done, where the truck is. */
+  .trip .routeline { position: absolute; left: 10px; right: 12px; bottom: 5px; height: 11px; }
+  .trip .routeline .line { position: absolute; left: 3px; right: 3px; top: 5px; height: 2px; border-radius: 2px; background: #ece8e1; }
+  .trip .routeline .stop {
+    position: absolute; top: 2px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%;
+    background: #fff; border: 1.5px solid #cdc7bd;
+  }
+  .trip .routeline .stop.done { background: var(--accent); border-color: var(--accent); }
+  .trip .routeline .stop.next { border-color: var(--accent); }
+  .trip .routeline .truckmark {
+    position: absolute; top: 0; width: 11px; height: 11px; margin-left: -5.5px; border-radius: 3px;
+    background: #16181c; border: 2px solid #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  }
+
+  /* A real progress rail inside the card, not a decorative line. */
+  .trip .progress {
+    position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px;
+    border-radius: 999px; background: #efece7; overflow: hidden;
+  }
+  .trip .progress i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+  .trip.late .progress i { background: var(--red); }
+  .trip.risk .progress i { background: var(--amber); }
+  .trip .t1::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); flex: 0 0 auto;
+  }
+  .trip.active .t1::before { background: var(--green); box-shadow: 0 0 0 3px rgba(16, 185, 129, .16); }
+  .trip.late .t1::before { background: var(--red); }
+  .trip.risk .t1::before { background: var(--amber); }
+
+  .trip .progress-old { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(0,0,0,.06); }
+  .trip .progress i { display: block; height: 100%; background: var(--accent); }
+  .trip.done { background: var(--surface-3); border-color: var(--border); }
+  .trip.done .progress i { background: var(--green); }
+  .trip.risk { border-color: #f0c78a; background: #fdf6ea; }
+  .trip.late { border-color: #f0b4b4; background: #fdeeee; }
+  [data-theme="dark"] .trip { background: rgba(255,90,0,.13); border-color: rgba(255,90,0,.36); }
+  [data-theme="dark"] .trip.done { background: var(--surface-3); border-color: var(--border); }
+  [data-theme="dark"] .trip.risk { background: rgba(240,168,72,.12); border-color: rgba(240,168,72,.34); }
+  [data-theme="dark"] .trip.late { background: rgba(255,107,107,.12); border-color: rgba(255,107,107,.34); }
+  .trip.compact .tag { display: none; }
+  .trip.narrow .t3 { display: none; }
+  .trip.tiny .t2 { font-size: 10px; }
+  .trip.narrow { padding: 5px 6px; }
+  .trip.narrow .t1 b { font-size: 11px; }
+  .trip.narrow .t2 { font-size: 10.5px; }
+
+  .nowline { position: absolute; top: 40px; bottom: 0; width: 2px; background: var(--accent); opacity: .55; z-index: 3; pointer-events: none; }
+  .nowline::before { content: ""; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+  /* Inspector */
+  .inspector .body { overflow: auto; padding: 0 0 12px; }
+  .empty {
+    padding: 28px 20px; text-align: center; color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 8px; align-items: center;
+  }
+  .empty svg { width: 26px; height: 26px; opacity: .5; }
+  .empty kbd { font: 600 10px/1 ui-monospace, monospace; border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px; }
+  .ins-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+  .ins-head .kicker { font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .ins-head h3 { margin: 2px 0 2px; font-size: 16px; font-weight: 750; letter-spacing: -.015em; }
+  .ins-head .sub { font-size: 12px; color: var(--text-2); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .ins-tabs { display: flex; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--border); }
+  .ins-tabs button { height: 30px; padding: 0 10px; font-size: 11.5px; font-weight: 650; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .ins-tabs button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .ins-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 14px; }
+  .section h4 { margin: 0 0 6px; font-size: 10px; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .kv .item { min-width: 0; }
+  .kv .k { font-size: 10.5px; color: var(--muted); }
+  .kv .v { font-size: 12.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stops { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .stop { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; padding: 8px 10px; align-items: center; border-bottom: 1px solid var(--border); }
+  .stop:last-child { border-bottom: 0; }
+  .stop .idx { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 9.5px; font-weight: 800; color: #fff; }
+  .stop .idx.pick { background: var(--blue); }
+  .stop .idx.drop { background: var(--green); }
+  .stop .city { font-size: 12px; font-weight: 650; }
+  .stop .when { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stop .state { font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+  .stop .state.done { color: var(--green); }
+  .stop .state.next { color: var(--accent); }
+  .money { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; }
+  .money b { font-size: 16px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .money span { font-size: 11px; color: var(--muted); }
+  .lines { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; }
+  .lines div { display: flex; justify-content: space-between; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .lines div b { color: var(--text); font-weight: 650; }
+  .field { display: flex; flex-direction: column; gap: 3px; }
+  .field label { font-size: 10.5px; font-weight: 650; color: var(--text-2); }
+  .field input, .field select {
+    height: 32px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface);
+    padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+  .field input:focus, .field select:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+  .field .hint { font-size: 10px; color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ins-foot {
+    display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border);
+    background: var(--surface-2); flex-shrink: 0;
+  }
+  .ins-foot .btn { flex: 1; justify-content: center; }
+  .routeStrip { display: flex; align-items: center; gap: 0; padding: 10px; background: var(--surface-2); border-radius: 8px; }
+  .routeStrip .n { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); }
+  .routeStrip .n b { font-size: 11px; color: var(--text); }
+  .routeStrip .line { flex: 1; height: 2px; background: var(--border-strong); position: relative; margin: 0 6px; }
+  .routeStrip .line i { position: absolute; left: 0; top: 0; height: 100%; background: var(--accent); }
+
+  /* Dock */
+  .dock { background: var(--surface); border-top: 1px solid var(--border); display: flex; flex-direction: column; max-height: 34vh; min-height: 0; }
+  .dock-head { display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 40px; border-bottom: 1px solid var(--border); }
+  .dock-head h2 { margin: 0; font-size: 12px; font-weight: 750; }
+  .dock-tabs { display: flex; gap: 2px; }
+  .dock-tabs button { height: 26px; padding: 0 9px; border-radius: 6px; font-size: 11px; font-weight: 650; color: var(--muted); }
+  .dock-tabs button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+  .dock-body { overflow: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  thead th {
+    position: sticky; top: 0; background: var(--surface); text-align: left; font-size: 10px; font-weight: 750;
+    letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--border);
+    white-space: nowrap; z-index: 1;
+  }
+  tbody td { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; white-space: nowrap; }
+  tbody tr:hover { background: var(--surface-2); cursor: pointer; }
+  tbody tr.selected { background: var(--accent-weak); }
+  td.num, th.num { text-align: right; }
+  tfoot td { padding: 8px 12px; font-size: 12px; font-weight: 750; border-top: 1px solid var(--border-strong); background: var(--surface-2); }
+
+  /* Sheets / modals */
+  .overlay { position: fixed; inset: 0; background: rgba(10, 16, 28, .38); z-index: 60; display: flex; justify-content: flex-end; }
+  .sheet {
+    width: 460px; max-width: 94vw; height: 100%; background: var(--surface); box-shadow: var(--shadow-2);
+    display: flex; flex-direction: column; animation: slide .18s ease-out;
+  }
+  @keyframes slide { from { transform: translateX(18px); opacity: .6; } to { transform: none; opacity: 1; } }
+  .sheet-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 10px; }
+  .sheet-head h3 { margin: 0; font-size: 15px; font-weight: 750; }
+  .sheet-head p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+  .sheet-body { padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+  .sheet-foot { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; gap: 8px; background: var(--surface-2); }
+  .sheet-foot .btn { flex: 1; justify-content: center; height: 36px; }
+  .impact { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .impact div { display: flex; justify-content: space-between; padding: 8px 10px; font-size: 11.5px; border-bottom: 1px solid var(--border); }
+  .impact div:last-child { border-bottom: 0; }
+  .impact b { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .impact .good { color: var(--green); }
+  .impact .bad { color: var(--red); }
+  .callout { border-radius: 8px; padding: 9px 10px; font-size: 11.5px; display: flex; gap: 8px; border: 1px solid; }
+  .callout.ok { background: #eef8f2; border-color: #cbe8d8; color: #0f6b3f; }
+  .callout.warn { background: #fdf5e8; border-color: #f0dcb6; color: #8a5208; }
+  [data-theme="dark"] .callout.ok { background: rgba(62,207,142,.1); border-color: rgba(62,207,142,.3); color: var(--green); }
+  [data-theme="dark"] .callout.warn { background: rgba(240,168,72,.1); border-color: rgba(240,168,72,.3); color: var(--amber); }
+
+  .steps { display: flex; gap: 6px; }
+  .steps div { flex: 1; height: 3px; border-radius: 2px; background: var(--surface-3); }
+  .steps div.on { background: var(--accent); }
+
+  /* Palette */
+  .palette-wrap { position: fixed; inset: 0; background: rgba(10, 16, 28, .35); z-index: 70; display: flex; justify-content: center; padding-top: 12vh; }
+  .palette { width: 520px; max-width: 92vw; height: fit-content; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-2); overflow: hidden; }
+  .palette input { width: 100%; height: 44px; border: 0; border-bottom: 1px solid var(--border); padding: 0 14px; font-size: 13px; background: transparent; }
+  .palette input:focus { outline: none; }
+  .palette ul { margin: 0; padding: 6px; list-style: none; max-height: 46vh; overflow: auto; }
+  .palette li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+  .palette li:hover, .palette li.active { background: var(--surface-3); }
+  .palette li .g { font-size: 9.5px; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-left: auto; }
+
+  .menu {
+    position: fixed; z-index: 65; min-width: 220px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: var(--shadow-2); padding: 5px;
+  }
+  .menu button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; font-size: 12px; text-align: left; }
+  .menu button:hover { background: var(--surface-3); }
+  .menu .sep { height: 1px; background: var(--border); margin: 4px 2px; }
+
+  /* ── Map (contextual, in the inspector) ──────────────────────────────── */
+  .routemap { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+  .routemap svg { display: block; width: 100%; height: auto; }
+  .routemap .badge {
+    position: absolute; left: 8px; top: 8px; height: 20px; padding: 0 7px; border-radius: 6px;
+    background: rgba(255,255,255,.9); border: 1px solid var(--border); font-size: 10px; font-weight: 700;
+    color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  }
+  [data-theme="dark"] .routemap .badge { background: rgba(22,28,41,.9); }
+  .fleet-map { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .fleet-map .fleet-canvas { flex: 1; min-height: 0; position: relative; background: var(--surface-2); }
+  .fleet-map svg { width: 100%; height: 100%; display: block; }
+  .fleet-legend { display: flex; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-2); flex-wrap: wrap; }
+  .fleet-legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+  /* Active filter chips: the board always shows what is filtered out. */
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .chips .chip {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px;
+    border: 1px solid var(--accent-border); background: var(--accent-weak); color: var(--accent); font-size: 11px; font-weight: 650;
+  }
+  .chips .chip button { color: inherit; display: grid; place-items: center; }
+  .chips .clear { color: var(--muted); font-size: 11px; font-weight: 650; }
+
+  .filterpop {
+    position: fixed; z-index: 65; width: 280px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: var(--shadow-2); padding: 10px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .filterpop h4 { margin: 0; font-size: 10px; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .filterpop .opts { display: flex; flex-wrap: wrap; gap: 4px; }
+  .filterpop .opt { height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 11px; font-weight: 650; color: var(--text-2); background: var(--surface); }
+  .filterpop .opt[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-weak); color: var(--accent); }
+
+  /* Overlapping trips stack like cards instead of being squeezed. */
+  .trip .stack {
+    position: absolute; right: 6px; bottom: 6px; height: 16px; min-width: 18px; padding: 0 4px; border-radius: 4px;
+    background: var(--surface); border: 1px solid var(--border); font-size: 9px; font-weight: 800; color: var(--text-2);
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+
+  .banner {
+    display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 11.5px;
+    background: var(--accent-weak); color: var(--accent); border-bottom: 1px solid var(--accent-border);
+  }
+  .banner b { font-weight: 750; }
+  .banner .x { margin-left: auto; }
+  @media (max-width: 1240px) {
+    .work { grid-template-columns: var(--pool-w) minmax(0, 1fr); }
+    .work.has-inspector { grid-template-columns: var(--pool-w) minmax(0, 1fr) 336px; }
+    .topbar { gap: 8px; }
+  }
+  /* Below a narrow threshold the inspector floats over the board instead of
+     squeezing it to an unreadable width. */
+  @media (max-width: 1080px) {
+    .work.has-inspector { grid-template-columns: var(--pool-w) minmax(0, 1fr); }
+    .work.has-inspector .panel.inspector {
+      position: absolute; right: 0; top: 0; bottom: 0; width: 340px; z-index: 20;
+      box-shadow: var(--shadow-2); border-left: 1px solid var(--border);
+    }
+  }
+  /* ── App shell: global header (exists on every page) + page header ──── */
+  .appbar {
+    height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 12px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; letter-spacing: -.01em; }
+  .brand .mark {
+    width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center;
+    background: linear-gradient(160deg, #ff7a2f, var(--accent)); color: #fff; font-size: 11px; font-weight: 900;
+  }
+  .appnav { display: flex; gap: 2px; margin-left: 10px; }
+  .appnav button { height: 26px; padding: 0 9px; border-radius: 7px; font-size: 11.5px; font-weight: 650; color: var(--text-2); }
+  .appnav button:hover { background: var(--surface-2); color: var(--text); }
+  .appnav button.on { background: var(--accent-weak); color: var(--accent); }
+  .userchip {
+    display: flex; align-items: center; gap: 6px; padding-left: 9px; border-left: 1px solid var(--border);
+    font-size: 11.5px; font-weight: 650; color: var(--text-2);
+  }
+  .userchip i { width: 22px; height: 22px; border-radius: 50%; background: var(--surface-3); display: grid; place-items: center; font-size: 9px; font-weight: 800; }
+  .app { height: calc(100vh - 48px); }
+  @media (max-width: 900px) { .appnav { display: none; } }
+
+  /* Page-level toolbar controls */
+  .groupsel {
+    height: 28px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+    padding: 0 6px; font-size: 11.5px; font-weight: 650; color: var(--text-2); flex-shrink: 0;
+  }
+  .groupsel:focus { outline: none; border-color: var(--accent-border); }
+  .btn.suggest {
+    border-color: #f0cf9a; background: #fff8ec; color: #9a5b00;
+  }
+  .btn.suggest:hover { background: #fdf0d8; }
+  [data-theme="dark"] .btn.suggest { background: #3a2a12; border-color: #6b4a17; color: #f0c274; }
+
+  /* Menus · suggestions · toast */
+  .menu-wide { width: 250px; }
+  .menu-label { font-size: 9.5px; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 4px 8px 2px; }
+  .menu-select {
+    width: 100%; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface);
+    padding: 0 6px; font-size: 11.5px; font-weight: 650; color: var(--text-2);
+  }
+  .sugg { border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .sugg + .sugg { margin-top: 8px; }
+  .sugg-head { display: flex; align-items: center; gap: 6px; }
+  .sugg-head b { font-size: 12px; }
+  .sugg-km { font-size: 10.5px; font-weight: 700; color: var(--amber); }
+  .sugg-route { font-size: 11.5px; color: var(--text-2); display: flex; align-items: center; gap: 5px; }
+  .sugg-foot { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+  .sugg-foot .who { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-2); flex: 1; min-width: 0; }
+  .toast-host { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 90; }
+  .toast { background: #10151f; color: #fff; padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; box-shadow: var(--shadow-2); }
+
+  /* ══ Art direction: warm neutrals, one accent, real elevation ═════════ */
+  :root {
+    --bg: #f5f4f2;
+    --surface: #ffffff;
+    --surface-2: #faf9f7;
+    --surface-3: #f1efeb;
+    --border: #e6e3dd;
+    --border-strong: #d6d2ca;
+    --text: #14171b;
+    --text-2: #4c525a;
+    --muted: #8b929b;
+  }
+  body { background: var(--bg); color: var(--text); }
+  .appbar { height: 48px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .topbar { padding: 15px 18px 13px; }
+  .title h1 { font-size: 22px; font-weight: 800; letter-spacing: -.035em; }
+  .title p { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  /* A stat line, not four cards: the board gets the height back. */
+  .kpis {
+    margin: 0 16px 10px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    height: 46px; display: flex; align-items: stretch; background: var(--surface);
+    box-shadow: 0 1px 2px rgba(20, 18, 15, .04);
+  }
+  .kpi {
+    flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
+    gap: 8px; padding: 0 16px; border-right: 1px solid var(--border);
+  }
+  .kpi .v { font-size: 15px; margin: 0; order: 2; }
+  .kpi .k { order: 1; }
+  .kpi .d { order: 3; font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi:last-child { border-right: 0; }
+  .kpi .k { font-size: 9px; letter-spacing: .13em; color: var(--muted); }
+  .kpi .v { font-size: 24px; font-weight: 800; letter-spacing: -.04em; margin-top: 1px; }
+  .kpi .d { font-size: 10.5px; }
+  .kpi.active { background: linear-gradient(180deg, #fff7f1, #ffffff); box-shadow: inset 0 2px 0 var(--accent); }
+
+  .work { padding: 0 16px 12px; gap: 12px; }
+  .panel {
+    border-radius: 14px; border: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgba(20, 18, 15, .04), 0 12px 30px -24px rgba(20, 18, 15, .45);
+  }
+  .panel-head { height: 46px; padding: 0 14px; }
+  .panel-head h2 { font-size: 12.5px; font-weight: 750; letter-spacing: -.015em; }
+  .count { background: var(--surface-3); font-weight: 800; }
+
+  .day { padding: 8px 10px; border-left: 1px solid #f1efeb; }
+  .day b { font-size: 9px; letter-spacing: .13em; }
+  .day span { font-size: 10.5px; font-weight: 650; color: var(--text-2); }
+  .day.today { background: linear-gradient(180deg, #fff3ea, #fffaf7); box-shadow: inset 0 2px 0 var(--accent); }
+  .day.today span { color: var(--accent); }
+
+  .row { border-bottom: 1px solid #f1efeb; }
+  .truck-cell { padding: 9px 12px; gap: 3px; box-shadow: 10px 0 14px -16px rgba(20, 18, 15, .5); }
+  .truck-cell .plate {
+    background: #f7f5f1; border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px;
+    font-size: 11px; font-weight: 800; letter-spacing: .03em;
+  }
+  .truck-cell .plate em { font-size: 10px; font-weight: 600; color: var(--muted); }
+  .truck-cell .who { font-size: 11px; color: var(--text-2); }
+  .avatar { width: 20px; height: 20px; font-size: 9px; }
+  .truck-cell .util { margin-top: 1px; }
+  .truck-cell .util .bar { flex: 1; width: auto; height: 4px; border-radius: 999px; background: #efede8; }
+  .truck-cell .util .bar i { border-radius: 999px; }
+
+  .trip {
+    border-radius: 11px; padding: 8px 10px 15px; border: 1px solid var(--border);
+    box-shadow: 0 1px 3px rgba(20, 18, 15, .07), 0 8px 18px -16px rgba(20, 18, 15, .5);
+  }
+  .trip.active {
+    background: linear-gradient(180deg, #fff7f1, #fffdfb); border-color: #f2cbb3;
+    box-shadow: 0 1px 3px rgba(255, 90, 0, .10), 0 10px 22px -18px rgba(255, 90, 0, .75);
+  }
+  .trip .t1 { display: flex; align-items: center; gap: 6px; }
+  .trip .t1 b { font-size: 12px; font-weight: 800; letter-spacing: -.015em; }
+  .trip .t2 { font-size: 11.5px; font-weight: 600; color: #3b4047; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trip .t3 { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .trip .tag { font-size: 8.5px; letter-spacing: .07em; }
+  .tag.ok { background: #e6f7ee; color: #0d7a44; }
+  .tag.hot { background: #fdecec; color: #b42318; }
+  .tag.warn { background: #fff3df; color: #955a00; }
+  .tag.ftl, .tag.adr { background: #f2f0ec; color: #52585f; }
+
+  .order {
+    border-radius: 12px; padding: 11px 12px; gap: 4px;
+    box-shadow: 0 1px 2px rgba(20, 18, 15, .04);
+  }
+  .order:hover { box-shadow: 0 2px 4px rgba(20, 18, 15, .06), 0 12px 24px -18px rgba(20, 18, 15, .5); }
+  .order .client { font-size: 9px; letter-spacing: .09em; color: var(--muted); }
+  .order .ref { font-size: 12.5px; font-weight: 800; letter-spacing: -.02em; }
+  .order .route { font-size: 12px; font-weight: 600; }
+  .order .meta { font-size: 10.5px; }
+
+  .btn { height: 30px; border-radius: 9px; border-color: var(--border); font-weight: 700; }
+  .btn.primary { font-weight: 800; }
+  .dock { border-radius: 14px 14px 0 0; }
+  thead th { background: var(--surface-2); border-bottom: 1px solid var(--border); }
+  tbody tr:hover { background: #fbfaf8; }
+
+  /* ── Premium pass: canvas + floating panels + tighter type ──────────── */
+  body { background: #f2f3f5; }
+  .topbar { background: transparent; border-bottom: 0; height: auto; padding: 13px 16px 11px; }
+  .kpis {
+    margin: 0 14px 10px; border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; background: var(--surface); box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  }
+  .work {
+    background: transparent; gap: 10px; padding: 0 14px 12px;
+  }
+  .panel {
+    border-radius: 12px; border: 1px solid var(--border); overflow: hidden;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+  }
+  .panel-head { border-radius: 12px 12px 0 0; }
+  .dock {
+    margin: 0 14px; border-radius: 12px 12px 0 0; border: 1px solid var(--border); border-bottom: 0;
+    box-shadow: 0 -2px 8px -6px rgba(16, 24, 40, .18);
+  }
+  .chips { margin: 0 14px 8px; border-radius: 10px; border: 1px solid var(--border); }
+  .pool-resizer { left: calc(var(--pool-w) + 9px); }
+
+  /* ── Hierarchy, quieter chrome, stronger type ───────────────────────── */
+  .title h1 { font-size: 18px; font-weight: 800; letter-spacing: -.025em; }
+  .title p { margin: 1px 0 0; font-size: 11px; color: var(--muted); }
+  .panel-head {
+    background: var(--surface); height: 44px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-head h2 { font-size: 12.5px; font-weight: 700; letter-spacing: -.01em; }
+
+  .kpis { border-bottom: 1px solid var(--border); }
+  .kpi { padding: 8px 16px 9px; background: var(--surface); }
+  .kpi.active { background: var(--surface); box-shadow: inset 0 -2px 0 var(--accent); }
+  .kpi .k { font-size: 9.5px; letter-spacing: .08em; }
+  .kpi .v { font-size: 19px; font-weight: 800; letter-spacing: -.03em; }
+  .kpi .d { font-size: 10px; margin-top: 1px; }
+
+  .day { padding-top: 7px; padding-bottom: 7px; }
+  .day b { font-size: 9.5px; letter-spacing: .1em; color: var(--text-2); }
+  .day span { font-size: 10px; color: var(--muted); }
+  .day.today { background: rgba(255, 90, 0, .05); box-shadow: inset 0 2px 0 var(--accent); }
+
+  .trip {
+    background: var(--surface); border-radius: 9px; padding: 7px 9px;
+    border-left-width: 3px; box-shadow: 0 1px 2px rgba(15, 23, 42, .05);
+  }
+  .trip.active { background: #fff7f1; border-color: #f6cdb2; }
+  .trip.late { border-left-color: var(--red); }
+  .trip.risk { border-left-color: var(--amber); }
+  .trip.done { opacity: .72; }
+  .trip .t1 b { font-size: 11.5px; letter-spacing: -.005em; }
+  .trip .t2 { font-size: 11px; color: var(--text-2); }
+  .trip .t3 { font-size: 10px; color: var(--muted); }
+
+  .order { padding: 9px 10px 9px 12px; gap: 3px; flex-shrink: 0; }
+  .order .client {
+    font-size: 9px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .order .ref { font-size: 11.5px; font-weight: 750; letter-spacing: -.005em; }
+  .order .route { font-size: 11.5px; }
+  .order .meta { font-size: 10.5px; color: var(--muted); }
+
+  .truck-cell { padding: 8px 10px 8px 11px; gap: 2px; }
+  .truck-cell .util { gap: 5px; }
+  .truck-cell .util .bar { width: 34px; height: 3px; }
+
+  thead th {
+    font-size: 9px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase;
+    color: var(--muted); background: var(--surface);
+  }
+  tbody td { font-size: 11.5px; }
+  tbody tr:hover { background: var(--surface-2); }
+
+  .rail button { width: 34px; height: 34px; border-radius: 9px; }
+
+  /* One clean footer rail inside the card: progress only, no overlaps. */
+  .trip { padding: 8px 10px 15px; }
+  .trip .t2, .trip .t3 { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .trip .progress {
+    position: absolute; left: 10px; right: 10px; bottom: 6px; height: 3px;
+    border-radius: 999px; background: #efece7; overflow: hidden; display: block;
+  }
+  .trip .progress i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+  .trip.late .progress i { background: var(--red); }
+  .trip.risk .progress i { background: var(--amber); }
+
+  /* ── Polish pass: depth, today, plates, scrollbars ──────────────────── */
+  .day { letter-spacing: .01em; }
+  .day b { letter-spacing: .07em; }
+  .day.today {
+    background: linear-gradient(180deg, var(--accent-weak), transparent 82%);
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .day.today b, .day.today span { color: var(--accent); }
+
+  .trip:hover { transform: translateY(-1px); box-shadow: var(--shadow-lift); border-color: var(--border-strong); }
+  .trip.selected { box-shadow: 0 0 0 2px var(--accent-border), var(--shadow-lift); border-color: var(--accent); }
+  .trip .t1 b { letter-spacing: .01em; }
+
+  .truck-cell .plate {
+    display: inline-flex; align-items: center; gap: 5px; align-self: flex-start;
+    padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border);
+    background: var(--surface-2); font-size: 10.5px; font-weight: 800; letter-spacing: .03em;
+  }
+  .truck-cell .plate em { font-style: normal; font-weight: 600; letter-spacing: 0; color: var(--muted); font-size: 10px; }
+
+  .btn.primary {
+    background: linear-gradient(180deg, #ff7426, var(--accent)); border-color: #e85100;
+    box-shadow: 0 1px 2px rgba(255, 90, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .18);
+  }
+  .btn.primary:hover { background: linear-gradient(180deg, #ff7f36, #f75400); }
+
+  .kpi.active { box-shadow: inset 0 -2px 0 var(--accent); }
+
+  .pool-list, .board, .dock-body, .ins-body { scrollbar-width: thin; scrollbar-color: #cfd3db transparent; }
+  .pool-list::-webkit-scrollbar, .board::-webkit-scrollbar, .dock-body::-webkit-scrollbar, .ins-body::-webkit-scrollbar { width: 10px; height: 10px; }
+  .pool-list::-webkit-scrollbar-thumb, .board::-webkit-scrollbar-thumb,
+  .dock-body::-webkit-scrollbar-thumb, .ins-body::-webkit-scrollbar-thumb {
+    background: #d3d7de; border-radius: 999px; border: 3px solid transparent; background-clip: padding-box;
+  }
+  .pool-list::-webkit-scrollbar-thumb:hover, .board::-webkit-scrollbar-thumb:hover { background: #b9bfc9; background-clip: padding-box; }
+  [data-theme="dark"] .pool-list::-webkit-scrollbar-thumb,
+  [data-theme="dark"] .board::-webkit-scrollbar-thumb { background: #38414f; background-clip: padding-box; }
+
+  /* The toolbar wraps instead of truncating when the window gets narrow. */
+  @media (max-width: 1080px) {
+    .topbar { height: auto; flex-wrap: wrap; padding: 8px 12px; }
+    .title { width: 100%; }
+    .search { order: 9; flex-basis: 100%; max-width: none; }
+    .grow { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="appbar">
+  <span class="brand"><i class="mark">H</i> HapCargo</span>
+  <nav class="appnav">
+    <button>Panou</button>
+    <button class="on">Planificare</button>
+    <button>Curse</button>
+    <button>Flotă</button>
+    <button>Facturare</button>
+  </nav>
+  <div class="grow"></div>
+  <button class="btn icon" title="Notificări" data-icon="alert"></button>
+  <span class="userchip"><i>AD</i> Andrei D.</span>
+</header>
+<div class="app">
+  <aside class="rail">
+    <div class="logo">H</div>
+    <button title="Panou de control" data-icon="grid"></button>
+    <button title="Comenzi" data-icon="box"></button>
+    <button class="active" title="Planificare" data-icon="calendar"></button>
+    <button title="Curse" data-icon="route"></button>
+    <button title="Flotă" data-icon="truck"></button>
+    <button title="Șoferi" data-icon="user"></button>
+    <button title="Rapoarte" data-icon="chart"></button>
+    <div class="spacer"></div>
+    <button title="Setări" data-icon="cog"></button>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="title">
+        <h1>Planificare</h1>
+        <p id="rangeLabel">Săptămâna 13 – 19 nov 2026 · 6 camioane · 7 curse</p>
+      </div>
+      <div class="seg" id="periodSeg">
+        <button data-period="day">Zi</button>
+        <button data-period="week" aria-pressed="true">Săptămână</button>
+      </div>
+      <div class="daterange">
+        <button class="nav" id="prevPeriod" title="Perioada anterioară" data-icon="left"></button>
+        <span class="label" id="dateLabel">13 – 19 nov 2026</span>
+        <button class="nav" id="nextPeriod" title="Perioada următoare" data-icon="right"></button>
+        <button class="today" id="todayBtn">Azi</button>
+      </div>
+      <div class="search">
+        <span data-icon="search"></span>
+        <input id="search" placeholder="Caută cursă, camion, client, oraș…" />
+        <kbd>Ctrl K</kbd>
+      </div>
+      <select class="groupsel" id="groupSel" title="Grupează rândurile panoului">
+        <option value="truck">Grupare: camion</option>
+        <option value="driver">Grupare: șofer</option>
+        <option value="trailer">Grupare: remorcă</option>
+      </select>
+      <div class="grow"></div>
+      <button class="btn" id="filtersBtn" data-icon-text="filter">Filtre <span id="filterCount" class="count" hidden>0</span></button>
+      <button class="btn" id="mapBtn" data-icon-text="pin">Hartă</button>
+      <button class="btn suggest" id="suggestBtn" data-icon-text="spark">Sugestii <span class="count" id="suggestCount">4</span></button>
+      <button class="btn icon" id="moreBtn" title="Mai multe" data-icon="more"></button>
+      <button class="btn icon" id="themeBtn" title="Temă" data-icon="moon"></button>
+      <button class="btn primary" id="newBtn">Transport nou</button>
+    </header>
+
+    <section class="kpis" id="kpis"></section>
+    <div class="chips" id="activeFilters" hidden></div>
+
+    <section class="work">
+      <section class="panel pool">
+        <div class="panel-head">
+          <h2>Comenzi neasignate</h2>
+          <span class="count hot" id="poolCount">0</span>
+          <div class="grow"></div>
+          <button class="btn icon" id="poolFilterBtn" title="Doar urgente" data-icon="alert"></button>
+        </div>
+        <div class="pool-tabs" id="poolTabs">
+          <button aria-pressed="true" data-tab="all">Toate</button>
+          <button data-tab="urgent">Urgente</button>
+          <button data-tab="today">Azi</button>
+        </div>
+        <div class="pool-list" id="poolList"></div>
+      </section>
+      <div class="pool-resizer" id="poolResizer" title="Trage pentru a redimensiona lista (dublu-click reset)"></div>
+
+      <section class="panel board ${state.period === 'week' ? 'week' : 'day-view'}">
+        <div class="panel-head">
+          <h2>Panou curse</h2>
+          <span class="count" id="tripCount">0</span>
+          <div class="grow"></div>
+          <button class="btn icon" id="legendBtn" title="Legendă" data-icon="info"></button>
+          <button class="btn icon" id="zoomOut" title="Micșorează" data-icon="minus"></button>
+          <button class="btn icon" id="zoomIn" title="Mărește" data-icon="plus"></button>
+        </div>
+        <div class="board-scroll" id="boardScroll">
+          <div id="board"></div>
+        </div>
+      </section>
+
+      <aside class="panel inspector">
+        <div class="panel-head">
+          <h2>Detalii</h2>
+          <div class="grow"></div>
+          <span class="count" id="insKind">—</span>
+          <button class="btn icon" data-close-ins title="Închide detaliile" style="width:26px;height:26px" data-icon="close"></button>
+        </div>
+        <div class="body" id="inspector"></div>
+      </aside>
+    </section>
+
+    <section class="dock">
+      <div class="dock-head">
+        <h2>Rezultate planificare</h2>
+        <span class="count" id="dockCount">0 curse</span>
+        <div class="dock-tabs" id="dockTabs">
+          <button aria-pressed="true" data-dock="results">Rezultate</button>
+          <button data-dock="stops">Opriri</button>
+          <button data-dock="costs">Costuri</button>
+        </div>
+        <div class="grow"></div>
+        <button class="btn icon" title="Export" data-icon="download"></button>
+        <button class="btn icon" id="dockToggle" title="Restrânge" data-icon="chevron"></button>
+      </div>
+      <div class="dock-body" id="dockBody"></div>
+    </section>
+  </div>
+</div>
+
+<div id="overlayRoot"></div>
+<div id="menuRoot"></div>
+
+<script>
+/* ── Icons ────────────────────────────────────────────────────────────── */
+const ICONS = {
+  grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  box: '<path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 10h18M8 2v4M16 2v4"/>',
+  route: '<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19h6a3.5 3.5 0 0 0 0-7h-5a3.5 3.5 0 0 1 0-7h6"/>',
+  truck: '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/>',
+  chart: '<path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
+  moon: '<path d="M20 14a8 8 0 1 1-9-9 6.5 6.5 0 0 0 9 9z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>',
+  right: '<path d="M9 5l7 7-7 7"/>',
+  alert: '<path d="M12 3l9 16H3z"/><path d="M12 9v4M12 16h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  download: '<path d="M12 3v12M7 11l5 5 5-5M4 21h16"/>',
+  chevron: '<path d="M6 9l6 6 6-6"/>',
+  pin: '<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  arrow: '<path d="M4 12h15M14 7l5 5-5 5"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18 16l.9 2.1L21 19l-2.1.9L18 22l-.9-2.1L15 19l2.1-.9z"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+};
+const icon = (name, size = 16) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
+document.querySelectorAll('[data-icon-text]').forEach(el => { el.insertAdjacentHTML('afterbegin', icon(el.dataset.iconText, 14)); });
+
+/* ── Mock data ────────────────────────────────────────────────────────── */
+const D = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m);
+const WEEK_START = D(13, 0, 0);
+const WEEK_END = D(20, 0, 0);
+
+const trucks = [
+  { id: 't1', plate: 'AR 67 WT', model: 'Renault T480', driver: 'Gabriel Constantin', trailer: 'VL 61 TWZ', status: 'active', load: .34, capT: 21.2, capP: 24, color: 'green' },
+  { id: 't2', plate: 'BN 59 XUL', model: 'Volvo FH 500', driver: 'Ion Florea', trailer: 'B 18 GIP', status: 'active', load: .12, capT: 21.2, capP: 24, color: 'green' },
+  { id: 't3', plate: 'CJ 33 ZTF', model: 'Volvo FH 500', driver: 'Grigore Petru', trailer: 'TR 95 XDT', status: 'maintenance', load: 0, capT: 22, capP: 26, color: 'red' },
+  { id: 't4', plate: 'CJ 40 GRN', model: 'DAF CF 340', driver: 'Cătălin Stan', trailer: 'PH 62 YXE', status: 'idle', load: 0, capT: 18, capP: 20, color: 'grey' },
+  { id: 't5', plate: 'BH 12 ABC', model: 'Mercedes Actros', driver: 'Sorin Popa', trailer: 'BH 44 RTE', status: 'idle', load: 0, capT: 24, capP: 33, color: 'grey' },
+  { id: 't6', plate: 'TM 88 XYZ', model: 'Scania R450', driver: 'Andrei Luca', trailer: 'TM 12 KLD', status: 'active', load: .61, capT: 24, capP: 33, color: 'green' },
+];
+
+const trips = [
+  {
+    id: 'TRP-2026-0007', truckId: 't1', from: 'Ecully', to: 'Soest', start: D(13, 0, 0), end: D(13, 20, 0),
+    km: 714, status: 'active', risk: 'warn', progress: .42, orders: 2, revenue: 2480,
+    driver: 'Gabriel Constantin', trailer: 'VL 61 TWZ',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'Ecully', when: '13 nov · 00:00–08:30', state: 'done', wait: 45 },
+      { seq: 2, type: 'delivery', city: 'Soest', when: '13 nov · 15:00–20:00', state: 'next', wait: 30 },
+    ],
+    costs: { fuel: 486, tolls: 132, driver: 420, fixed: 120 },
+  },
+  {
+    id: 'TRP-2026-0008', truckId: 't2', from: 'Rotterdam', to: 'Ploiești', start: D(13, 6, 0), end: D(15, 14, 30),
+    km: 2145, status: 'active', risk: 'ok', progress: .18, orders: 1, revenue: 3950,
+    driver: 'Ion Florea', trailer: 'B 18 GIP',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'Rotterdam', when: '13 nov · 06:00–09:00', state: 'done', wait: 60 },
+      { seq: 2, type: 'delivery', city: 'Ploiești', when: '15 nov · 10:00–14:30', state: 'next', wait: 45 },
+    ],
+    costs: { fuel: 1430, tolls: 388, driver: 640, fixed: 120 },
+  },
+  {
+    id: 'TRP-2026-0009', truckId: 't6', from: 'Timișoara', to: 'Utrecht', start: D(13, 14, 0), end: D(15, 9, 0),
+    km: 1683, status: 'planned', risk: 'late', progress: 0, orders: 3, revenue: 3120,
+    driver: 'Andrei Luca', trailer: 'TM 12 KLD',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'Timișoara', when: '13 nov · 14:00–17:00', state: 'next', wait: 90 },
+      { seq: 2, type: 'pickup', city: 'Arad', when: '13 nov · 18:30–19:30', state: 'pending', wait: 45 },
+      { seq: 3, type: 'delivery', city: 'Utrecht', when: '15 nov · 06:00–09:00', state: 'pending', wait: 30 },
+    ],
+    costs: { fuel: 1132, tolls: 302, driver: 520, fixed: 120 },
+  },
+  {
+    id: 'TRP-2026-0010', truckId: 't4', from: 'București', to: 'Eindhoven', start: D(14, 5, 0), end: D(16, 18, 0),
+    km: 2288, status: 'planned', risk: 'ok', progress: 0, orders: 1, revenue: 4200,
+    driver: 'Cătălin Stan', trailer: 'PH 62 YXE',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'București', when: '14 nov · 05:00–08:00', state: 'pending', wait: 75 },
+      { seq: 2, type: 'delivery', city: 'Eindhoven', when: '16 nov · 14:00–18:00', state: 'pending', wait: 45 },
+    ],
+    costs: { fuel: 1520, tolls: 410, driver: 700, fixed: 120 },
+  },
+  {
+    id: 'TRP-2026-0011', truckId: 't1', from: 'Soest', to: 'Hamburg', start: D(14, 8, 0), end: D(14, 19, 0),
+    km: 372, status: 'planned', risk: 'ok', progress: 0, orders: 1, revenue: 1180,
+    driver: 'Gabriel Constantin', trailer: 'VL 61 TWZ',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'Soest', when: '14 nov · 08:00–10:00', state: 'pending', wait: 30 },
+      { seq: 2, type: 'delivery', city: 'Hamburg', when: '14 nov · 16:00–19:00', state: 'pending', wait: 30 },
+    ],
+    costs: { fuel: 254, tolls: 68, driver: 210, fixed: 120 },
+  },
+  {
+    id: 'TRP-2026-0012', truckId: 't6', from: 'Hamburg', to: 'Bacău', start: D(16, 4, 0), end: D(18, 12, 0),
+    km: 1860, status: 'planned', risk: 'ok', progress: 0, orders: 2, revenue: 3450,
+    driver: 'Andrei Luca', trailer: 'TM 12 KLD',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'Hamburg', when: '16 nov · 04:00–07:00', state: 'pending', wait: 60 },
+      { seq: 2, type: 'delivery', city: 'Bacău', when: '18 nov · 08:00–12:00', state: 'pending', wait: 45 },
+    ],
+    costs: { fuel: 1250, tolls: 340, driver: 580, fixed: 120 },
+  },
+  {
+    id: 'TRP-2026-0013', truckId: 't2', from: 'Ploiești', to: 'Rotterdam', start: D(17, 6, 0), end: D(19, 10, 0),
+    km: 2140, status: 'planned', risk: 'ok', progress: 0, orders: 1, revenue: 3880,
+    driver: 'Ion Florea', trailer: 'B 18 GIP',
+    stops: [
+      { seq: 1, type: 'pickup', city: 'Ploiești', when: '17 nov · 06:00–09:30', state: 'pending', wait: 60 },
+      { seq: 2, type: 'delivery', city: 'Rotterdam', when: '19 nov · 06:00–10:00', state: 'pending', wait: 45 },
+    ],
+    costs: { fuel: 1420, tolls: 380, driver: 620, fixed: 120 },
+  },
+];
+
+const orders = [
+  { id: 'ORD-2024-007', ref: 'ORD-2024-007', client: 'Baltic Express', from: 'Eindhoven', to: 'Brașov', pallets: 33, kg: 10791, pickup: '8 nov 07:00', delivery: '8 nov 08:00', priority: 'urgent', type: 'FTL', adr: false },
+  { id: 'ORD-2024-026', ref: 'ORD-2024-026', client: 'LogiRom Internațional', from: 'Ploiești', to: 'Rotterdam', pallets: 26, kg: 14421, pickup: '18 sep 08:00', delivery: '20 sep 08:00', priority: 'high', type: 'FTL', adr: false },
+  { id: 'ORD-2024-028', ref: 'ORD-2024-028', client: 'RomCargo', from: 'Timișoara', to: 'Utrecht', pallets: 18, kg: 14630, pickup: '25 sep 08:00', delivery: '27 sep 09:00', priority: 'normal', type: 'FTL', adr: true },
+  { id: 'ORD-2024-030', ref: 'ORD-2024-030', client: 'Dunărea Trans', from: 'Bacău', to: 'Hamburg', pallets: 33, kg: 10560, pickup: '23 sep 08:00', delivery: '25 sep 08:00', priority: 'normal', type: 'DEDICATED', adr: false },
+  { id: 'ORD-2024-027', ref: 'ORD-2024-027', client: 'FastTrans Euro', from: 'Cluj-Napoca', to: 'Amsterdam', pallets: 16, kg: 11510, pickup: '16 sep 10:00', delivery: '19 sep 08:00', priority: 'high', type: 'LTL', adr: false },
+  { id: 'ORD-2024-029', ref: 'ORD-2024-029', client: 'Baltic Express', from: 'București', to: 'Eindhoven', pallets: 18, kg: 8502, pickup: '25 sep 08:00', delivery: '28 sep 10:00', priority: 'urgent', type: 'FTL', adr: false },
+];
+
+/* ── State ────────────────────────────────────────────────────────────── */
+const state = {
+  period: 'week',
+  anchor: D(13, 0, 0),
+  selectedTrip: null,
+  selectedTruck: null,
+  selectedOrder: null,
+  inspectorTab: 'summary',
+  dock: 'results',
+  poolTab: 'all',
+  search: '',
+  dockCollapsed: true,
+  theme: 'light',
+  mapMode: 'board',
+  filterRisk: 'all',
+  filterTruck: 'all',
+  colWidth: 138,
+  grouping: 'truck',
+};
+
+// Shallow clones, not JSON round-trips: the trip dates must stay Date objects.
+const store = {
+  trips: trips.map(t => ({ ...t, stops: t.stops.map(s => ({ ...s })), costs: { ...t.costs } })),
+  orders: orders.map(o => ({ ...o })),
+};
+
+/* ── Helpers ──────────────────────────────────────────────────────────── */
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtNum = n => new Intl.NumberFormat('ro-RO').format(Math.round(n));
+const fmtMoney = n => new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 0 }).format(Math.round(n)) + ' €';
+const rangeStart = () => state.period === 'week' ? new Date(WEEK_START) : new Date(state.anchor.getFullYear(), state.anchor.getMonth(), state.anchor.getDate());
+const rangeEnd = () => state.period === 'week' ? new Date(WEEK_END) : new Date(rangeStart().getTime() + 864e5);
+const pct = (t) => {
+  const s = rangeStart().getTime(), e = rangeEnd().getTime();
+  return Math.max(0, Math.min(100, ((t - s) / (e - s)) * 100));
+};
+const tripById = id => store.trips.find(t => t.id === id);
+const truckById = id => trucks.find(t => t.id === id);
+const statusTag = (trip) => {
+  if (trip.risk === 'late') return '<span class="tag hot">Risc</span>';
+  if (trip.risk === 'warn') return '<span class="tag warn">Limită</span>';
+  if (trip.status === 'active') return '<span class="tag ok">Activ</span>';
+  return '<span class="tag ftl">Plan</span>';
+};
+// Only the four figures that change a dispatch decision — same names the API
+// returns (planned / unassigned / attention / driving). Reporting metrics live
+// in Reports, not above the board.
+function toast(msg) {
+  let host = document.getElementById('toastHost');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'toastHost';
+    host.className = 'toast-host';
+    document.body.appendChild(host);
+  }
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+const kpis = () => {
+  const planned = store.trips.length;
+  const active = store.trips.filter(t => t.status === 'active').length;
+  const atRisk = store.trips.filter(t => t.risk !== 'ok').length;
+  const urgent = store.orders.filter(o => o.priority === 'urgent').length;
+  const km = store.trips.reduce((s, t) => s + t.km, 0);
+  return [
+    { k: 'Planificate', v: planned, d: `${fmtNum(km)} km planificați`, tone: '', risk: 'all' },
+    { k: 'Neasignate', v: store.orders.length, d: `${urgent} urgente`, tone: 'warn', risk: 'all' },
+    { k: 'Atenție', v: atRisk, d: 'ferestre la limită', tone: atRisk ? 'warn' : '', risk: 'risk' },
+    { k: 'În cursă', v: active, d: `${active} camioane pe drum`, tone: 'up', risk: 'active' },
+  ];
+};
+
+/* ── Map: a route diagram, not a tile map ──────────────────────────────
+   Real coordinates, projected. It answers "where does this trip go and
+   where is the truck now" without a tile provider, and it stays legible
+   at 340 px wide, which a tile map never does. */
+const CITY = {
+  'Ecully': [45.77, 4.77], 'Soest': [51.57, 8.11], 'Rotterdam': [51.92, 4.48],
+  'Ploiești': [44.94, 26.02], 'Timișoara': [45.75, 21.23], 'Utrecht': [52.09, 5.12],
+  'București': [44.43, 26.10], 'Eindhoven': [51.44, 5.47], 'Hamburg': [53.55, 9.99],
+  'Bacău': [46.57, 26.91], 'Amsterdam': [52.37, 4.90], 'Cluj-Napoca': [46.77, 23.60],
+  'Arad': [46.19, 21.32], 'Brașov': [45.65, 25.60], 'München': [48.14, 11.58],
+};
+const COUNTRY = [
+  ['Germania', 51.2, 10.4], ['Franța', 46.6, 2.4], ['Olanda', 52.4, 5.5], ['Belgia', 50.6, 4.6],
+  ['România', 45.9, 24.9], ['Ungaria', 47.2, 19.4], ['Austria', 47.6, 14.1], ['Polonia', 51.9, 19.1],
+  ['Cehia', 49.8, 15.5], ['Slovacia', 48.7, 19.5], ['Serbia', 44.0, 20.8], ['Bulgaria', 42.7, 25.2],
+  ['Italia', 42.8, 12.5], ['Elveția', 46.8, 8.2], ['Danemarca', 56.0, 9.5],
+];
+
+function mapBox(points, padRatio = 0.28) {
+  const lats = points.map(p => p[0]), lngs = points.map(p => p[1]);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const padLat = Math.max(1.4, (maxLat - minLat) * padRatio);
+  const padLng = Math.max(1.8, (maxLng - minLng) * padRatio);
+  return { minLat: minLat - padLat, maxLat: maxLat + padLat, minLng: minLng - padLng, maxLng: maxLng + padLng };
+}
+function project(point, box, w, h, pad = 22) {
+  const x = pad + ((point[1] - box.minLng) / (box.maxLng - box.minLng)) * (w - pad * 2);
+  const y = pad + ((box.maxLat - point[0]) / (box.maxLat - box.minLat)) * (h - pad * 2);
+  return [x, y];
+}
+function pathLength(points) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  return total;
+}
+function pointAt(points, t) {
+  const total = pathLength(points);
+  let target = total * Math.max(0, Math.min(1, t));
+  for (let i = 1; i < points.length; i++) {
+    const seg = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    if (target <= seg) {
+      const r = seg === 0 ? 0 : target / seg;
+      return [points[i - 1][0] + (points[i][0] - points[i - 1][0]) * r, points[i - 1][1] + (points[i][1] - points[i - 1][1]) * r];
+    }
+    target -= seg;
+  }
+  return points[points.length - 1];
+}
+
+function mapFrame(w, h, box, showCountries = true) {
+  const grid = Array.from({ length: 9 }, (_, i) => {
+    const y = (h / 9) * i + 1;
+    return `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="var(--border)" stroke-width=".6" stroke-dasharray="1 5" opacity=".55"/>`;
+  }).join('');
+  const labels = showCountries ? COUNTRY.map(([name, lat, lng]) => {
+    const [x, y] = project([lat, lng], box, w, h, 10);
+    if (x < 6 || x > w - 6 || y < 6 || y > h - 6) return '';
+    return `<text x="${x}" y="${y}" font-size="8.5" font-weight="700" fill="var(--muted)" opacity=".55" text-anchor="middle" letter-spacing=".06em">${name.toUpperCase()}</text>`;
+  }).join('') : '';
+  return grid + labels;
+}
+
+function routeMapSVG(trip, w = 340, h = 210) {
+  const cities = trip.stops.map(s => s.city).filter(c => CITY[c]);
+  const points = cities.map(c => CITY[c]);
+  if (points.length < 2) {
+    return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Rută indisponibilă"><rect width="${w}" height="${h}" fill="var(--surface-2)"/><text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="11" fill="var(--muted)">Lipsă coordonate</text></svg>`;
+  }
+  const box = mapBox(points);
+  const pts = points.map(p => project(p, box, w, h));
+  const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const truck = pointAt(pts, trip.progress || 0);
+  const stopsSvg = trip.stops.map((s, i) => {
+    if (!CITY[s.city]) return '';
+    const [x, y] = project(CITY[s.city], box, w, h);
+    const color = s.type === 'pickup' ? 'var(--blue)' : 'var(--green)';
+    const anchor = x > w - 70 ? 'end' : 'start';
+    const dx = x > w - 70 ? -10 : 10;
+    return `<g>
+      <circle cx="${x}" cy="${y}" r="5.5" fill="${color}" stroke="var(--surface)" stroke-width="2"/>
+      <text x="${x}" y="${y - 9}" font-size="10" font-weight="700" fill="var(--text)" text-anchor="middle" style="paint-order:stroke" stroke="var(--surface-2)" stroke-width="3">${s.seq}</text>
+      <text x="${x + dx}" y="${y + 4}" font-size="10" font-weight="650" fill="var(--text-2)" text-anchor="${anchor}" style="paint-order:stroke" stroke="var(--surface-2)" stroke-width="3">${s.city}</text>
+    </g>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Harta rutei ${trip.from} – ${trip.to}">
+    <rect width="${w}" height="${h}" fill="var(--surface-2)"/>
+    ${mapFrame(w, h, box, false)}
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity=".35" stroke-dasharray="4 5"/>
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${pathLength(pts) * (trip.progress || 0)} 9999"/>
+    ${stopsSvg}
+    <g transform="translate(${truck[0]},${truck[1]})">
+      <circle r="9" fill="var(--accent)" opacity=".16"/>
+      <circle r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>
+    </g>
+  </svg>`;
+}
+
+function fleetMapSVG(w = 900, h = 460) {
+  const box = mapBox(Object.values(CITY), 0.06);
+  const truckPoints = {};
+  store.trips.forEach(t => {
+    const pts = t.stops.map(s => CITY[s.city]).filter(Boolean);
+    if (pts.length) {
+      truckPoints[t.truckId] = truckPoints[t.truckId] || [];
+      truckPoints[t.truckId].push({ trip: t, pts });
+    }
+  });
+  const routes = Object.entries(truckPoints).flatMap(([truckId, list]) => list.map(({ trip, pts }) => {
+    const projected = pts.map(p => project(p, box, w, h, 40));
+    const d = projected.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+    const color = trip.risk === 'late' ? 'var(--red)' : trip.risk === 'warn' ? 'var(--amber)' : trip.status === 'active' ? 'var(--accent)' : 'var(--border-strong)';
+    const pos = pointAt(projected, trip.progress || 0);
+    return `<g data-trip="${trip.id}" style="cursor:pointer">
+      <path d="${d}" fill="none" stroke="${color}" stroke-width="2" opacity=".5" stroke-linecap="round"/>
+      <circle cx="${pos[0]}" cy="${pos[1]}" r="4" fill="${color}" stroke="var(--surface)" stroke-width="2"/>
+      <text x="${pos[0] + 8}" y="${pos[1] + 4}" font-size="10" font-weight="750" fill="var(--text-2)" style="paint-order:stroke" stroke="var(--surface-2)" stroke-width="3">${trip.id.replace('TRP-2026-', '')}</text>
+    </g>`;
+  })).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Harta flotei">
+    <rect width="${w}" height="${h}" fill="var(--surface-2)"/>
+    ${mapFrame(w, h, box, true)}
+    ${routes}
+  </svg>`;
+}
+
+/* ── Render: KPIs ─────────────────────────────────────────────────────── */
+function renderKpis() {
+  document.getElementById('kpis').innerHTML = kpis().map((k) => `
+    <button class="kpi ${state.filterRisk === k.risk && k.risk !== 'all' ? 'active' : ''}" data-kpi="${k.risk}">
+      <span class="k"><i class="kdot ${k.tone}"></i>${k.k}</span>
+      <span class="v">${k.v}</span>
+      <span class="d ${k.tone}">${k.d}</span>
+    </button>`).join('');
+}
+
+/* ── Render: pool ─────────────────────────────────────────────────────── */
+function renderPool() {
+  const q = state.search.toLowerCase();
+  let list = store.orders.filter(o =>
+    (!q || [o.ref, o.client, o.from, o.to].join(' ').toLowerCase().includes(q)) &&
+    (state.poolTab !== 'urgent' || o.priority === 'urgent') &&
+    (state.poolTab !== 'today' || o.pickup.startsWith('13'))
+  );
+  document.getElementById('poolCount').textContent = store.orders.length;
+  document.getElementById('poolList').innerHTML = list.length ? list.map(o => `
+    <article class="order ${state.selectedOrder === o.id ? 'selected' : ''}" draggable="true" data-order="${o.id}" data-priority="${o.priority}">
+      <div class="client">${o.client}</div>
+      <div class="row1">
+        <span class="ref">${o.ref}</span>
+        ${o.priority === 'urgent' ? '<span class="tag hot">Urgent</span>' : o.priority === 'high' ? '<span class="tag warn">Prioritar</span>' : ''}
+        ${o.adr ? '<span class="tag adr">ADR</span>' : ''}
+        <span class="grow"></span>
+        <span class="tag ftl">${o.type}</span>
+      </div>
+      <div class="route"><span>${o.from}</span><i>${icon('arrow', 13)}</i><span>${o.to}</span></div>
+      <div class="meta">
+        <span>${icon('box', 12)} ${o.pallets} plt · ${fmtNum(o.kg)} kg · ${(o.pallets * 0.4).toFixed(1)} LDM</span>
+      </div>
+      <button class="assign" data-assign="${o.id}">Asignă</button>
+    </article>`).join('')
+    : `<div class="empty">${icon('box')}<span>Nicio comandă pentru filtrul curent.</span></div>`;
+}
+
+/* ── Render: board ────────────────────────────────────────────────────── */
+function boardColumns() {
+  if (state.period === 'day') {
+    const d = rangeStart();
+    return Array.from({ length: 8 }, (_, i) => ({ label: `${pad(i * 3)}:00`, date: new Date(d.getTime() + i * 3 * 36e5), day: i === 0 }));
+  }
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(WEEK_START.getTime() + i * 864e5);
+    return { label: d.toLocaleDateString('ro-RO', { weekday: 'short' }), date: d, day: d.getDate() === 13 };
+  });
+}
+
+function visibleTrips() {
+  return store.trips.filter(t =>
+    (state.filterRisk === 'all' || (state.filterRisk === 'risk' ? t.risk !== 'ok' : t.status === state.filterRisk)) &&
+    (state.filterTruck === 'all' || t.truckId === state.filterTruck)
+  );
+}
+
+/* ── Saved views + suggestions, the two things dispatchers actually reuse ── */
+function openMore(anchor) {
+  document.getElementById('menuRoot').innerHTML = '';
+  const menu = document.createElement('div');
+  menu.className = 'menu menu-wide';
+  menu.innerHTML = `
+    <div class="menu-label">Vizualizări salvate</div>
+    <select class="menu-select" id="viewSelect">
+      <option value="default">Vizualizare implicită</option>
+      <option value="risk">Doar ce e la risc</option>
+      <option value="today">Cursele de azi</option>
+    </select>
+    <div class="sep"></div>
+    <button data-more="optimize">${icon('spark', 14)} Optimizare AI</button>
+    <button data-more="combine">${icon('layers', 14)} Combină curse</button>
+    <button data-more="send">${icon('truck', 14)} Trimite cursele șoferilor</button>
+    <button data-more="export">${icon('download', 14)} Export CSV</button>
+    <button data-more="print">${icon('chart', 14)} Print / dispecerat</button>`;
+  document.getElementById('menuRoot').appendChild(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.top = `${r.bottom + 6}px`;
+  menu.style.left = `${Math.max(8, r.right - 250)}px`;
+  menu.querySelector('#viewSelect').addEventListener('change', (e) => {
+    state.filterRisk = e.target.value === 'risk' ? 'risk' : 'all';
+    document.getElementById('menuRoot').innerHTML = '';
+    renderFilterChips(); renderKpis(); renderBoard(); renderDock();
+  });
+}
+
+function openSuggestions() {
+  const picks = store.orders.slice(0, 4).map((o, i) => ({ o, truck: trucks[i % trucks.length], emptyKm: 38 + i * 27 }));
+  openSheet(`
+    <div class="sheet-head">
+      <div><h3>Sugestii de asignare</h3><p>${picks.length} comenzi cu un camion potrivit în apropiere</p></div>
+      <button class="btn icon" data-close-sheet>${icon('close', 15)}</button>
+    </div>
+    <div class="sheet-body">
+      ${picks.map(p => `
+        <div class="sugg">
+          <div class="sugg-head">
+            <b>${p.o.ref}</b>
+            <span class="tag ftl">${p.o.type}</span>
+            <span class="grow"></span>
+            <span class="sugg-km">${p.emptyKm} km în gol</span>
+          </div>
+          <div class="sugg-route">${p.o.from} ${icon('arrow', 12)} ${p.o.to}</div>
+          <div class="sugg-foot">
+            <span class="who"><span class="avatar">${p.truck.driver.split(' ').map(x => x[0]).join('').slice(0, 2)}</span>${p.truck.plate} · ${p.truck.driver}</span>
+            <button class="btn primary" data-assign="${p.o.id}">Asignă</button>
+          </div>
+        </div>`).join('')}
+    </div>
+    <div class="sheet-foot"><button class="btn" data-close-sheet>Închide</button></div>`);
+}
+
+// Rows follow the grouping the dispatcher picked: truck, driver or trailer.
+const rowIdentity = (truck) => {
+  if (state.grouping === 'driver') return { primary: truck.driver, meta: truck.plate, second: `${truck.plate} · ${truck.trailer}` };
+  if (state.grouping === 'trailer') return { primary: truck.trailer, meta: truck.model, second: `${truck.plate} · ${truck.driver}` };
+  return { primary: truck.plate, meta: truck.model, second: truck.driver };
+};
+
+function renderBoard() {
+  if (state.mapMode === 'fleet') {
+    document.getElementById('board').innerHTML = `
+      <div class="fleet-map">
+        <div class="fleet-canvas">${fleetMapSVG(900, 460)}</div>
+        <div class="fleet-legend">
+          <span><i class="dot green" style="display:inline-block"></i> În execuție</span>
+          <span><i class="dot grey" style="display:inline-block"></i> Planificat</span>
+          <span><i class="dot amber" style="display:inline-block"></i> La limită</span>
+          <span><i class="dot red" style="display:inline-block"></i> Risc întârziere</span>
+          <span style="margin-left:auto">Click pe o rută pentru detalii</span>
+        </div>
+      </div>`;
+    document.getElementById('tripCount').textContent = store.trips.length;
+    return;
+  }
+  const cols = boardColumns();
+  const template = `212px repeat(${cols.length}, minmax(${state.colWidth}px, 1fr))`;
+  const head = `
+    <div class="grid-head" style="grid-template-columns:${template}">
+      <div class="corner">Camion / timp</div>
+      ${cols.map(c => `<div class="day ${c.day ? 'today' : ''}"><b>${c.label}</b><span>${c.date.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short' })}</span></div>`).join('')}
+    </div>`;
+
+  const rows = trucks.map(truck => {
+    const who = rowIdentity(truck);
+    const rowTrips = visibleTrips().filter(t => t.truckId === truck.id).sort((a, b) => a.start - b.start);
+    // Overlapping trips stack like cards instead of being squeezed into one bar.
+    const lanes = [];
+    rowTrips.forEach(trip => {
+      let lane = 0;
+      while (lanes[lane] && lanes[lane].some(other => other.start < trip.end && trip.start < other.end)) lane += 1;
+      (lanes[lane] = lanes[lane] || []).push(trip);
+      trip._lane = lane;
+    });
+    const maxLane = Math.max(0, lanes.length - 1);
+    return `
+      <div class="row" style="grid-template-columns:${template};min-height:${96 + maxLane * 9}px" data-row="${truck.id}">
+        <button class="truck-cell" data-truck="${truck.id}">
+          <span class="plate">${who.primary} <em>${who.meta}</em></span>
+          <span class="who">
+            <span class="avatar">${truck.driver.split(' ').map(p => p[0]).join('').slice(0, 2)}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${who.second}</span>
+          </span>
+          <span class="util" title="Încărcare ${Math.round(truck.load * 100)}% din capacitate · ${(truck.capT * truck.load).toFixed(1)} t din ${truck.capT} t">
+            <span class="dot ${truck.color}"></span>
+            <span class="util-label">înc.</span>
+            <span class="bar"><i style="width:${Math.round(truck.load * 100)}%;background:${truck.status === 'maintenance' ? 'var(--red)' : 'var(--accent)'}"></i></span>
+            <span style="font-size:10px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums">${Math.round(truck.load * 100)}%</span>
+            <span style="font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums">${(truck.capT * truck.load).toFixed(1)}/${truck.capT} t</span>
+          </span>
+        </button>
+        <div class="lane">
+          ${rowTrips.map(trip => {
+            const left = pct(trip.start.getTime());
+            const right = pct(trip.end.getTime());
+            const width = Math.max(3, right - left);
+            return `
+              <button class="trip ${trip.status === 'active' ? 'active' : ''} ${trip.risk === 'late' ? 'late' : trip.risk === 'warn' ? 'risk' : ''} ${tripsIsDone(trip) ? 'done' : ''} ${state.selectedTrip === trip.id ? 'selected' : ''}"
+                style="left:calc(${left}% + 4px);width:max(calc(${width}% - 8px),112px);top:${8 + (trip._lane || 0) * 9}px;bottom:${8 + (maxLane - (trip._lane || 0)) * 9}px;z-index:${2 + (trip._lane || 0)}" data-trip="${trip.id}" title="${trip.id} · ${trip.from} → ${trip.to}">
+                <span class="t1"><b>#${trip.id.slice(-4)}</b>${statusTag(trip)}</span>
+                <span class="t2">${trip.from} → ${trip.to}</span>
+                <span class="t3">${fmtTime(trip.start)}–${fmtTime(trip.end)} · ${fmtNum(trip.km)} km · ${trip.orders} com.</span>
+                <span class="progress"><i style="width:${Math.round(trip.progress * 100)}%"></i></span>
+                ${lanes[trip._lane] && lanes[trip._lane].length > 1 && trip._lane === lanes[trip._lane].length - 1 ? `<span class="stack" title="Curse suprapuse">+${lanes[trip._lane].length - 1}</span>` : ''}
+              </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }).join('');
+
+  const nowLeft = pct(Date.now());
+  const showNow = Date.now() >= rangeStart().getTime() && Date.now() <= rangeEnd().getTime();
+  document.getElementById('board').innerHTML = head + rows +
+    (showNow ? `<div class="nowline" style="left:calc(212px + (100% - 212px) * ${nowLeft / 100})"></div>` : '');
+  document.getElementById('tripCount').textContent = store.trips.length;
+  requestAnimationFrame(decorateNarrowTrips);
+  setTimeout(decorateNarrowTrips, 60);
+}
+
+function tripsIsDone(trip) {
+  return trip.stops.every(s => s.state === 'done');
+}
+
+function decorateNarrowTrips() {
+  document.querySelectorAll('.trip').forEach(el => {
+    const w = el.getBoundingClientRect().width;
+    el.classList.toggle('compact', w < 238);
+    el.classList.toggle('narrow', w < 176);
+    el.classList.toggle('tiny', w < 132);
+  });
+}
+
+/* ── Render: inspector ────────────────────────────────────────────────── */
+function renderInspector() {
+  const root = document.getElementById('inspector');
+  const kind = document.getElementById('insKind');
+  const hasSelection = Boolean(state.selectedTrip || state.selectedTruck || state.selectedOrder);
+  document.querySelector('.work').classList.toggle('has-inspector', hasSelection);
+  if (!hasSelection) {
+    root.innerHTML = '';
+    kind.textContent = '—';
+    return;
+  }
+
+  if (state.selectedTrip) {
+    const trip = tripById(state.selectedTrip);
+    if (!trip) return;
+    const truck = truckById(trip.truckId);
+    kind.textContent = 'Cursă';
+    const totalCost = Object.values(trip.costs).reduce((a, b) => a + b, 0);
+    const marginTone = trip.revenue - totalCost > 0 ? 'good' : 'bad';
+    root.innerHTML = `
+      <div class="ins-head">
+        <div class="kicker">${truck.plate} · ${truck.trailer}</div>
+        <h3>${trip.id}</h3>
+        <div class="sub">${trip.from} ${icon('arrow', 12)} ${trip.to} ${statusTag(trip)}</div>
+      </div>
+      <div class="ins-tabs" data-ins-tabs>
+        <button data-tab="summary" aria-pressed="${state.inspectorTab === 'summary'}">Rezumat</button>
+        <button data-tab="stops" aria-pressed="${state.inspectorTab === 'stops'}">Opriri</button>
+        <button data-tab="costs" aria-pressed="${state.inspectorTab === 'costs'}">Costuri</button>
+        <button data-tab="edit" aria-pressed="${state.inspectorTab === 'edit'}">Editează</button>
+      </div>
+      <div class="ins-body">
+        ${state.inspectorTab === 'summary' ? `
+          <div class="section">
+            <div class="routemap">
+              ${routeMapSVG(trip, 344, 208)}
+              <span class="badge">${icon('truck', 11)} ${Math.round(trip.progress * 100)}% · ${fmtNum(trip.km)} km</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:5px;font-size:10.5px;color:var(--muted)">
+              <span>${fmtTime(trip.start)} · ${trip.from}</span><span>${fmtTime(trip.end)} · ${trip.to}</span>
+            </div>
+          </div>
+          <div class="section">
+            <h4>Desfășurare</h4>
+            <div class="kv">
+              <div class="item"><div class="k">Distanță</div><div class="v">${fmtNum(trip.km)} km</div></div>
+              <div class="item"><div class="k">ETA destinație</div><div class="v" style="color:${trip.risk === 'late' ? 'var(--red)' : trip.risk === 'warn' ? 'var(--amber)' : 'var(--green)'}">${trip.end.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short' })}, ${fmtTime(trip.end)}</div></div>
+              <div class="item"><div class="k">Șofer</div><div class="v">${trip.driver}</div></div>
+              <div class="item"><div class="k">Comenzi</div><div class="v">${trip.orders}</div></div>
+              <div class="item"><div class="k">Plecare</div><div class="v">${trip.start.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short' })}, ${fmtTime(trip.start)}</div></div>
+            </div>
+          </div>
+          <div class="section">
+            <h4>Marjă</h4>
+            <div class="money"><span>Venit</span><b>${fmtMoney(trip.revenue)}</b></div>
+            <div class="lines" style="margin-top:6px">
+              <div><span>Cost total</span><b>${fmtMoney(totalCost)}</b></div>
+              <div><span>Marjă</span><b style="color:${marginTone === 'good' ? 'var(--green)' : 'var(--red)'}">${fmtMoney(trip.revenue - totalCost)}</b></div>
+            </div>
+          </div>` : ''}
+        ${state.inspectorTab === 'stops' ? `
+          <div class="section">
+            <h4>Secvență opriri · ${trip.stops.length}</h4>
+            <div class="stops">
+              ${trip.stops.map(s => `
+                <div class="stop">
+                  <span class="idx ${s.type === 'pickup' ? 'pick' : 'drop'}">${s.seq}</span>
+                  <span><span class="city">${s.city}</span><div class="when">${s.when} · așteptare ${s.wait} min</div></span>
+                  <span class="state ${s.state}">${s.state === 'done' ? 'Finalizat' : s.state === 'next' ? 'Următor' : 'În așteptare'}</span>
+                </div>`).join('')}
+            </div>
+          </div>
+          <div class="callout warn">${icon('alert', 14)}<span>Fereastra de la ${trip.stops[trip.stops.length - 1].city} are 30 min tampon. O întârziere peste 25 min declanșează alerta.</span></div>` : ''}
+        ${state.inspectorTab === 'costs' ? `
+          <div class="section">
+            <h4>Structură cost</h4>
+            <div class="lines">
+              <div><span>Combustibil</span><b>${fmtMoney(trip.costs.fuel)}</b></div>
+              <div><span>Taxe drum</span><b>${fmtMoney(trip.costs.tolls)}</b></div>
+              <div><span>Șofer</span><b>${fmtMoney(trip.costs.driver)}</b></div>
+              <div><span>Cost fix / rit</span><b>${fmtMoney(trip.costs.fixed)}</b></div>
+              <div style="border-top:1px solid var(--border);padding-top:6px"><span><b>Total</b></span><b>${fmtMoney(totalCost)}</b></div>
+            </div>
+          </div>
+          <div class="section">
+            <h4>Indicatori</h4>
+            <div class="kv">
+              <div class="item"><div class="k">Cost / km</div><div class="v">${(totalCost / trip.km).toFixed(2)} €</div></div>
+              <div class="item"><div class="k">Venit / km</div><div class="v">${(trip.revenue / trip.km).toFixed(2)} €</div></div>
+              <div class="item"><div class="k">Marjă</div><div class="v" style="color:${marginTone === 'good' ? 'var(--green)' : 'var(--red)'}">${Math.round(((trip.revenue - totalCost) / trip.revenue) * 100)}%</div></div>
+              <div class="item"><div class="k">Sursă</div><div class="v">CostEngine</div></div>
+            </div>
+          </div>` : ''}
+        ${state.inspectorTab === 'edit' ? `
+          <div class="section">
+            <h4>Plecare</h4>
+            <div class="field">
+              <label>Data și ora plecării</label>
+              <input type="datetime-local" value="2026-11-13T${pad(trip.start.getHours())}:${pad(trip.start.getMinutes())}" />
+              <span class="hint">Mutarea plecării deplasează toate opririle cu același interval; ferestrele clientului rămân fixe.</span>
+            </div>
+          </div>
+          <div class="section">
+            <h4>Oprire · ${trip.stops[0].city}</h4>
+            <div class="two">
+              <div class="field"><label>Fereastră de la</label><input type="time" value="00:00" /></div>
+              <div class="field"><label>Fereastră până la</label><input type="time" value="08:30" /></div>
+            </div>
+            <div class="two" style="margin-top:8px">
+              <div class="field"><label>Așteptare (min)</label><input type="number" value="${trip.stops[0].wait}" /></div>
+              <div class="field"><label>Paleți</label><input type="number" value="33" /></div>
+            </div>
+          </div>
+          <div class="callout ok">${icon('info', 14)}<span>Salvarea scrie pe oprirea existentă și notifică șoferul o singură dată.</span></div>` : ''}
+      </div>
+      <div class="ins-foot">
+        <button class="btn" data-close-ins>Închide</button>
+        ${trip.status === 'active'
+          ? `<button class="btn primary" data-open-trip>Vezi telemetria</button>`
+          : `<button class="btn primary" data-open-trip>Trimite șoferului</button>`}
+      </div>`;
+    return;
+  }
+
+  if (state.selectedTruck) {
+    const truck = truckById(state.selectedTruck);
+    const truckTrips = store.trips.filter(t => t.truckId === truck.id);
+    kind.textContent = 'Camion';
+    root.innerHTML = `
+      <div class="ins-head">
+        <div class="kicker">${truck.model}</div>
+        <h3>${truck.plate}</h3>
+        <div class="sub">${truck.driver} · remorcă ${truck.trailer}</div>
+      </div>
+      <div class="ins-body">
+        <div class="section">
+          <h4>Stare</h4>
+          <div class="kv">
+            <div class="item"><div class="k">Status</div><div class="v">${truck.status === 'active' ? 'În execuție' : truck.status === 'maintenance' ? 'În mentenanță' : 'Liber'}</div></div>
+            <div class="item"><div class="k">Încărcare</div><div class="v">${Math.round(truck.load * 100)}%</div></div>
+            <div class="item"><div class="k">Capacitate</div><div class="v">${truck.capT} t · ${truck.capP} plt</div></div>
+            <div class="item"><div class="k">Curse</div><div class="v">${truckTrips.length}</div></div>
+          </div>
+        </div>
+        <div class="section">
+          <h4>Curse în interval</h4>
+          <div class="stops">
+            ${truckTrips.map(t => `
+              <div class="stop" data-trip="${t.id}" style="cursor:pointer">
+                <span class="idx drop">${t.id.slice(-2)}</span>
+                <span><span class="city">${t.from} → ${t.to}</span><div class="when">${fmtTime(t.start)}–${fmtTime(t.end)} · ${fmtNum(t.km)} km</div></span>
+                <span class="state ${t.risk === 'ok' ? 'done' : 'next'}">${t.risk === 'ok' ? 'OK' : 'Risc'}</span>
+              </div>`).join('') || '<div class="empty">Nicio cursă.</div>'}
+          </div>
+        </div>
+      </div>
+      <div class="ins-foot"><button class="btn" data-close-ins>Închide</button><button class="btn primary" data-truck-plan>Planifică</button></div>`;
+    return;
+  }
+
+  if (state.selectedOrder) {
+    const o = store.orders.find(x => x.id === state.selectedOrder);
+    kind.textContent = 'Comandă';
+    root.innerHTML = `
+      <div class="ins-head">
+        <div class="kicker">${o.client}</div>
+        <h3>${o.ref}</h3>
+        <div class="sub">${o.from} ${icon('arrow', 12)} ${o.to}</div>
+      </div>
+      <div class="ins-body">
+        <div class="section">
+          <h4>Cerințe</h4>
+          <div class="kv">
+            <div class="item"><div class="k">Marfă</div><div class="v">${o.pallets} paleți · ${fmtNum(o.kg)} kg</div></div>
+            <div class="item"><div class="k">Tip</div><div class="v">${o.type}${o.adr ? ' · ADR' : ''}</div></div>
+            <div class="item"><div class="k">Încărcare</div><div class="v">${o.pickup}</div></div>
+            <div class="item"><div class="k">Descărcare</div><div class="v">${o.delivery}</div></div>
+          </div>
+        </div>
+        <div class="section">
+          <h4>Asignare</h4>
+          <button class="btn" style="width:100%;justify-content:center" data-assign="${o.id}">Vezi variante de asignare</button>
+        </div>
+      </div>
+      <div class="ins-foot"><button class="btn" data-close-ins>Închide</button><button class="btn primary" data-assign="${o.id}">Asignă</button></div>`;
+    return;
+  }
+
+}
+
+/* ── Render: dock ─────────────────────────────────────────────────────── */
+function renderDock() {
+  const body = document.getElementById('dockBody');
+  const dockTrips = visibleTrips();
+  document.getElementById('dockCount').textContent = `${dockTrips.length} curse`;
+  if (state.dockCollapsed) { body.innerHTML = ''; return; }
+
+  if (state.dock === 'results') {
+    const rows = dockTrips.map(t => {
+      const truck = truckById(t.truckId);
+      const cost = Object.values(t.costs).reduce((a, b) => a + b, 0);
+      return `<tr data-trip="${t.id}" class="${state.selectedTrip === t.id ? 'selected' : ''}">
+        <td><b>${t.id}</b></td>
+        <td>${truck.plate}</td>
+        <td>${truck.driver}</td>
+        <td>${t.from} → ${t.to}</td>
+        <td class="num">${fmtNum(t.km)}</td>
+        <td class="num">${Math.round((t.end - t.start) / 36e5)} h</td>
+        <td class="num">${fmtMoney(t.revenue)}</td>
+        <td class="num">${fmtMoney(cost)}</td>
+        <td class="num" style="color:${t.revenue - cost > 0 ? 'var(--green)' : 'var(--red)'}">${fmtMoney(t.revenue - cost)}</td>
+        <td style="color:${t.risk === 'late' ? 'var(--red)' : t.risk === 'warn' ? 'var(--amber)' : 'var(--text-2)'};font-variant-numeric:tabular-nums">
+          <b>${t.end.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short' })}</b> · ${fmtTime(t.end)}
+        </td>
+      </tr>`;
+    }).join('');
+    body.innerHTML = `<table>
+      <thead><tr><th>Cursă</th><th>Camion</th><th>Șofer</th><th>Rută</th><th class="num">Km</th><th class="num">Durată</th><th class="num">Venit</th><th class="num">Cost</th><th class="num">Marjă</th><th>ETA destinație</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td colspan="4">Total ${dockTrips.length} curse</td>
+        <td class="num">${fmtNum(dockTrips.reduce((s, t) => s + t.km, 0))}</td><td></td>
+        <td class="num">${fmtMoney(dockTrips.reduce((s, t) => s + t.revenue, 0))}</td>
+        <td class="num">${fmtMoney(dockTrips.reduce((s, t) => s + Object.values(t.costs).reduce((a, b) => a + b, 0), 0))}</td>
+        <td class="num">${fmtMoney(dockTrips.reduce((s, t) => s + t.revenue - Object.values(t.costs).reduce((a, b) => a + b, 0), 0))}</td><td></td></tr></tfoot>
+    </table>`;
+    return;
+  }
+
+  if (state.dock === 'stops') {
+    const rows = dockTrips.flatMap(t => t.stops.map(s => `
+      <tr><td><b>${t.id}</b></td><td>${s.seq}</td><td>${s.type === 'pickup' ? 'Încărcare' : 'Descărcare'}</td>
+      <td>${s.city}</td><td>${s.when}</td><td class="num">${s.wait} min</td>
+      <td>${s.state === 'done' ? '<span class="tag ok">Finalizat</span>' : s.state === 'next' ? '<span class="tag warn">Următor</span>' : '<span class="tag ftl">În așteptare</span>'}</td></tr>`)).join('');
+    body.innerHTML = `<table><thead><tr><th>Cursă</th><th>#</th><th>Tip</th><th>Oraș</th><th>Fereastră</th><th class="num">Așteptare</th><th>Stare</th></tr></thead><tbody>${rows}</tbody></table>`;
+    return;
+  }
+
+  const rows = dockTrips.map(t => {
+    const c = t.costs; const total = Object.values(c).reduce((a, b) => a + b, 0);
+    return `<tr data-trip="${t.id}"><td><b>${t.id}</b></td>
+      <td class="num">${fmtMoney(c.fuel)}</td><td class="num">${fmtMoney(c.tolls)}</td>
+      <td class="num">${fmtMoney(c.driver)}</td><td class="num">${fmtMoney(c.fixed)}</td>
+      <td class="num"><b>${fmtMoney(total)}</b></td>
+      <td class="num">${(total / t.km).toFixed(2)} €</td></tr>`;
+  }).join('');
+  body.innerHTML = `<table><thead><tr><th>Cursă</th><th class="num">Combustibil</th><th class="num">Taxe</th><th class="num">Șofer</th><th class="num">Fix</th><th class="num">Total</th><th class="num">€/km</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/* ── Sheets ───────────────────────────────────────────────────────────── */
+function openSheet(html) {
+  const root = document.getElementById('overlayRoot');
+  root.innerHTML = `<div class="overlay" data-overlay><div class="sheet">${html}</div></div>`;
+  root.querySelector('[data-overlay]').addEventListener('mousedown', e => {
+    if (e.target === e.currentTarget) closeSheet();
+  });
+}
+function closeSheet() {
+  document.getElementById('overlayRoot').innerHTML = '';
+}
+
+function openAssign(orderId) {
+  const order = store.orders.find(o => o.id === orderId);
+  if (!order) return;
+  const candidates = trucks.filter(t => t.status !== 'maintenance');
+  openSheet(`
+    <div class="sheet-head">
+      <div><h3>Asignare ${order.ref}</h3><p>${order.from} → ${order.to} · ${order.pallets} paleți · ${fmtNum(order.kg)} kg</p></div>
+      <button class="btn icon" data-close-sheet>${icon('close', 15)}</button>
+    </div>
+    <div class="sheet-body">
+      <div class="field">
+        <label>Camion</label>
+        <select id="assignTruck">
+          ${candidates.map(t => `<option value="${t.id}" ${t.id === 't4' ? 'selected' : ''}>${t.plate} · ${t.driver} · ${t.status === 'active' ? 'în execuție' : 'liber'}</option>`).join('')}
+        </select>
+        <span class="hint">Doar camioanele disponibile sunt listate; cele în mentenanță sunt ascunse.</span>
+      </div>
+      <div class="field">
+        <label>Poziție în cursă</label>
+        <select><option>Adaugă ca oprire 2 (înainte de livrare)</option><option>Creează cursă nouă</option></select>
+      </div>
+      <div class="section">
+        <h4>Impact calculat</h4>
+        <div class="impact">
+          <div><span>Distanță suplimentară</span><b class="bad">+ 128 km</b></div>
+          <div><span>Timp suplimentar</span><b class="bad">+ 2 h 15 min</b></div>
+          <div><span>Sosire la ${order.to}</span><b class="good">14 nov 16:40 · în fereastră</b></div>
+          <div><span>Cost suplimentar</span><b>+ 96 €</b></div>
+          <div><span>Marjă cursă</span><b class="good">+ 412 €</b></div>
+          <div><span>Ore șofer rămase</span><b>4 h 20 min</b></div>
+        </div>
+      </div>
+      <div class="callout ok">${icon('info', 14)}<span>Toate ferestrele rămân respectate. Confirmarea trece prin preflight-ul de asignare, nu scrie direct.</span></div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn" data-close-sheet>Anulează</button>
+      <button class="btn primary" data-confirm-assign="${order.id}">Confirmă asignarea</button>
+    </div>`);
+}
+
+function openTruckSheet(truckId) {
+  state.selectedTruck = truckId; state.selectedTrip = null; state.selectedOrder = null;
+  renderInspector();
+}
+
+function openNewTransport() {
+  openSheet(`
+    <div class="sheet-head">
+      <div><h3>Transport nou</h3><p>Pasul 1 din 3 · client și rută</p></div>
+      <button class="btn icon" data-close-sheet>${icon('close', 15)}</button>
+    </div>
+    <div class="sheet-body">
+      <div class="steps"><div class="on"></div><div></div><div></div></div>
+      <div class="field"><label>Client</label><select><option>Baltic Express</option><option>LogiRom Internațional</option><option>RomCargo</option></select></div>
+      <div class="two">
+        <div class="field"><label>Încărcare</label><input value="Eindhoven" /></div>
+        <div class="field"><label>Descărcare</label><input value="Brașov" /></div>
+      </div>
+      <div class="two">
+        <div class="field"><label>Data încărcării</label><input type="date" value="2026-11-16" /></div>
+        <div class="field"><label>Fereastră</label><input value="07:00 – 12:00" /></div>
+      </div>
+      <div class="field"><label>Referință client</label><input placeholder="ex. PO-88421" /><span class="hint">Opțional. Apare pe CMR și în notificarea șoferului.</span></div>
+    </div>
+    <div class="sheet-foot"><button class="btn" data-close-sheet>Anulează</button><button class="btn primary" data-next-step>Continuă</button></div>`);
+}
+
+/* ── Palette ──────────────────────────────────────────────────────────── */
+function openPalette() {
+  const root = document.getElementById('overlayRoot');
+  const commands = [
+    { label: 'Caută în panou', g: 'Navigare', run: () => document.getElementById('search').focus() },
+    { label: 'Comută pe zi', g: 'Perioadă', run: () => setPeriod('day') },
+    { label: 'Comută pe săptămână', g: 'Perioadă', run: () => setPeriod('week') },
+    { label: 'Transport nou', g: 'Acțiune', run: openNewTransport },
+    { label: 'Filtrează comenzile urgente', g: 'Filtru', run: () => { state.poolTab = 'urgent'; renderPool(); } },
+    { label: 'Deschide rezultatele', g: 'Panou', run: () => { state.dock = 'results'; renderDock(); } },
+    { label: 'Comută tema', g: 'Aspect', run: toggleTheme },
+  ];
+  root.innerHTML = `<div class="palette-wrap" data-palette><div class="palette">
+    <input id="paletteInput" placeholder="Scrie o comandă sau caută…" autofocus />
+    <ul id="paletteList">${commands.map((c, i) => `<li data-cmd="${i}" class="${i === 0 ? 'active' : ''}">${c.label}<span class="g">${c.g}</span></li>`).join('')}</ul>
+  </div></div>`;
+  const input = document.getElementById('paletteInput');
+  input.focus();
+  const list = document.getElementById('paletteList');
+  let filtered = commands;
+  input.addEventListener('input', () => {
+    const q = input.value.toLowerCase();
+    filtered = commands.filter(c => c.label.toLowerCase().includes(q));
+    list.innerHTML = filtered.map((c, i) => `<li data-cmd="${commands.indexOf(c)}" class="${i === 0 ? 'active' : ''}">${c.label}<span class="g">${c.g}</span></li>`).join('') || '<li>Nicio comandă</li>';
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeSheet(); }
+    if (e.key === 'Enter' && filtered[0]) { closeSheet(); filtered[0].run(); }
+  });
+  list.addEventListener('click', e => {
+    const li = e.target.closest('li[data-cmd]');
+    if (!li) return;
+    closeSheet(); commands[Number(li.dataset.cmd)].run();
+  });
+  root.querySelector('[data-palette]').addEventListener('mousedown', e => { if (e.target === e.currentTarget) closeSheet(); });
+}
+
+/* ── Actions ──────────────────────────────────────────────────────────── */
+function selectTrip(id) {
+  state.selectedTrip = id; state.selectedTruck = null; state.selectedOrder = null;
+  state.inspectorTab = 'summary';
+  if (state.mapMode === 'fleet') setMapMode('board');
+  renderBoard(); renderInspector(); renderDock();
+}
+
+function setMapMode(mode) {
+  state.mapMode = mode;
+  const btn = document.getElementById('mapBtn');
+  btn.setAttribute('aria-pressed', String(mode === 'fleet'));
+  renderBoard();
+}
+
+function renderFilterChips() {
+  const host = document.getElementById('activeFilters');
+  const chips = [];
+  if (state.filterRisk !== 'all') {
+    const label = state.filterRisk === 'risk' ? 'La risc' : state.filterRisk === 'active' ? 'În execuție' : 'Planificate';
+    chips.push(`<span class="chip">Status: ${label}<button data-clear-filter="risk" title="Scoate filtrul">${icon('close', 11)}</button></span>`);
+  }
+  if (state.filterTruck !== 'all') {
+    const truck = truckById(state.filterTruck);
+    chips.push(`<span class="chip">Camion: ${truck ? truck.plate : state.filterTruck}<button data-clear-filter="truck" title="Scoate filtrul">${icon('close', 11)}</button></span>`);
+  }
+  if (!chips.length) { host.hidden = true; host.innerHTML = ''; document.getElementById('filterCount').hidden = true; return; }
+  host.hidden = false;
+  host.innerHTML = chips.join('') + '<button class="clear" data-clear-filter="all">Golește filtrele</button>';
+  const badge = document.getElementById('filterCount');
+  badge.hidden = false;
+  badge.textContent = String(chips.length);
+}
+
+function openFilters(anchor) {
+  document.getElementById('menuRoot').innerHTML = '';
+  const pop = document.createElement('div');
+  pop.className = 'filterpop';
+  pop.innerHTML = `
+    <div><h4>Status cursă</h4><div class="opts" data-group="risk">
+      ${[['all', 'Toate'], ['risk', 'La risc'], ['active', 'În execuție'], ['planned', 'Planificate']].map(([v, l]) =>
+        `<button class="opt" data-risk="${v}" aria-pressed="${state.filterRisk === v}">${l}</button>`).join('')}
+    </div></div>
+    <div><h4>Camion</h4><div class="opts" data-group="truck">
+      <button class="opt" data-truck-filter="all" aria-pressed="${state.filterTruck === 'all'}">Toate</button>
+      ${trucks.map(t => `<button class="opt" data-truck-filter="${t.id}" aria-pressed="${state.filterTruck === t.id}">${t.plate}</button>`).join('')}
+    </div></div>`;
+  document.getElementById('menuRoot').appendChild(pop);
+  const r = anchor.getBoundingClientRect();
+  pop.style.top = `${r.bottom + 6}px`;
+  pop.style.left = `${Math.max(8, r.right - 280)}px`;
+}
+function setPeriod(period) {
+  state.period = period;
+  const boardPanel = document.querySelector('.panel.board');
+  if (boardPanel) { boardPanel.classList.toggle('week', period === 'week'); boardPanel.classList.toggle('day-view', period !== 'week'); }
+  document.querySelectorAll('#periodSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.period === period)));
+  document.getElementById('dateLabel').textContent = period === 'week' ? '13 – 19 nov 2026' : '13 nov 2026';
+  document.getElementById('rangeLabel').textContent = period === 'week'
+    ? 'Săptămâna 13 – 19 nov 2026 · 6 camioane · 7 curse'
+    : 'Ziua 13 nov 2026 · 6 camioane · 4 curse';
+  renderBoard();
+}
+function toggleTheme() {
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = state.theme;
+  document.getElementById('themeBtn').innerHTML = icon(state.theme === 'light' ? 'moon' : 'sun');
+}
+function confirmAssign(orderId) {
+  const idx = store.orders.findIndex(o => o.id === orderId);
+  if (idx < 0) return;
+  const order = store.orders[idx];
+  const truckId = document.getElementById('assignTruck')?.value || 't4';
+  const truck = truckById(truckId);
+  const start = D(16, 6, 0);
+  const end = D(17, 12, 0);
+  store.orders.splice(idx, 1);
+  store.trips.push({
+    id: 'TRP-2026-' + String(14 + store.trips.length).padStart(4, '0'),
+    truckId, from: order.from, to: order.to, start, end, km: 1480, status: 'planned', risk: 'ok',
+    progress: 0, orders: 1, revenue: 2100, driver: truck.driver, trailer: truck.trailer,
+    stops: [
+      { seq: 1, type: 'pickup', city: order.from, when: '16 nov · 06:00–10:00', state: 'pending', wait: 60 },
+      { seq: 2, type: 'delivery', city: order.to, when: '17 nov · 08:00–12:00', state: 'pending', wait: 45 },
+    ],
+    costs: { fuel: 890, tolls: 210, driver: 380, fixed: 120 },
+  });
+  closeSheet();
+  state.selectedTrip = store.trips[store.trips.length - 1].id;
+  state.selectedOrder = null;
+  renderAll();
+}
+
+/* ── Wiring ───────────────────────────────────────────────────────────── */
+function renderAll() {
+  renderKpis(); renderPool(); renderBoard(); renderInspector(); renderDock(); renderFilterChips();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-trip],[data-truck],[data-order],[data-assign],[data-close-ins],[data-close-sheet],[data-confirm-assign],[data-next-step],[data-truck-plan],[data-ins-tabs] button,#periodSeg button,#dockTabs button,#poolTabs button,[data-kpi],[data-more],[data-risk],[data-truck-filter],[data-clear-filter]');
+  if (!t) return;
+
+  if (t.dataset.trip) return selectTrip(t.dataset.trip);
+  if (t.dataset.truck) return openTruckSheet(t.dataset.truck);
+  if (t.dataset.order) {
+    state.selectedOrder = t.dataset.order; state.selectedTrip = null; state.selectedTruck = null;
+    renderPool(); renderInspector(); return;
+  }
+  if (t.dataset.assign) { e.stopPropagation(); return openAssign(t.dataset.assign); }
+  if (t.dataset.closeIns !== undefined) {
+    state.selectedTrip = null; state.selectedTruck = null; state.selectedOrder = null;
+    return renderAll();
+  }
+  if (t.dataset.closeSheet !== undefined) return closeSheet();
+  if (t.dataset.confirmAssign) return confirmAssign(t.dataset.confirmAssign);
+  if (t.dataset.nextStep !== undefined) { closeSheet(); return; }
+  if (t.dataset.truckPlan !== undefined) { closeSheet(); return; }
+  if (t.dataset.insTabs) {
+    state.inspectorTab = t.dataset.tab; return renderInspector();
+  }
+  if (t.dataset.kpi) {
+    state.filterRisk = state.filterRisk === t.dataset.kpi ? 'all' : t.dataset.kpi;
+    renderFilterChips(); renderKpis(); renderBoard(); renderDock();
+    return;
+  }
+  if (t.dataset.more) {
+    const action = t.dataset.more;
+    document.getElementById('menuRoot').innerHTML = '';
+    if (action === 'optimize') openSuggestions();
+    if (action === 'export' || action === 'print') toast(action === 'export' ? 'Export CSV pregătit (machetă).' : 'Fișă de dispecerat pregătită (machetă).');
+    if (action === 'combine' || action === 'send') toast('Disponibil pe datele reale.');
+    return;
+  }
+  if (t.dataset.clearFilter) {
+    if (t.dataset.clearFilter === 'all' || t.dataset.clearFilter === 'risk') state.filterRisk = 'all';
+    if (t.dataset.clearFilter === 'all' || t.dataset.clearFilter === 'truck') state.filterTruck = 'all';
+    renderFilterChips(); renderBoard(); renderDock(); return;
+  }
+  if (t.dataset.risk) {
+    state.filterRisk = t.dataset.risk;
+    document.querySelectorAll('[data-risk]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.risk === state.filterRisk)));
+    renderFilterChips(); renderBoard(); renderDock(); return;
+  }
+  if (t.dataset.truckFilter) {
+    state.filterTruck = t.dataset.truckFilter;
+    document.querySelectorAll('[data-truck-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.truckFilter === state.filterTruck)));
+    renderFilterChips(); renderBoard(); renderDock(); return;
+  }
+  if (t.dataset.period) return setPeriod(t.dataset.period);
+  if (t.dataset.dock) {
+    state.dock = t.dataset.dock;
+    document.querySelectorAll('#dockTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dock === state.dock)));
+    return renderDock();
+  }
+  if (t.dataset.tab) {
+    state.poolTab = t.dataset.tab;
+    document.querySelectorAll('#poolTabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === state.poolTab)));
+    return renderPool();
+  }
+});
+
+document.getElementById('search').addEventListener('input', e => { state.search = e.target.value; renderPool(); });
+document.getElementById('themeBtn').addEventListener('click', toggleTheme);
+document.getElementById('newBtn').addEventListener('click', openNewTransport);
+document.getElementById('todayBtn').addEventListener('click', () => { state.anchor = D(13); setPeriod(state.period); });
+document.getElementById('prevPeriod').addEventListener('click', () => {});
+document.getElementById('nextPeriod').addEventListener('click', () => {});
+document.getElementById('mapBtn').addEventListener('click', () => setMapMode(state.mapMode === 'fleet' ? 'board' : 'fleet'));
+document.getElementById('groupSel').addEventListener('change', (e) => { state.grouping = e.target.value; renderBoard(); });
+document.getElementById('suggestBtn').addEventListener('click', openSuggestions);
+document.getElementById('moreBtn').addEventListener('click', (e) => openMore(e.currentTarget));
+document.getElementById('filtersBtn').addEventListener('click', (e) => openFilters(e.currentTarget));
+document.getElementById('legendBtn').addEventListener('click', (e) => {
+  document.getElementById('menuRoot').innerHTML = '';
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.innerHTML = `
+    <button><i class="dot green" style="display:inline-block"></i> În execuție</button>
+    <button><i class="dot grey" style="display:inline-block"></i> Planificat</button>
+    <button><i class="dot amber" style="display:inline-block"></i> Fereastră la limită</button>
+    <button><i class="dot red" style="display:inline-block"></i> Risc întârziere</button>
+    <div class="sep"></div>
+    <button>+1 · curse suprapuse pe același camion</button>
+    <button>Linia portocalie verticală · ora curentă</button>`;
+  document.getElementById('menuRoot').appendChild(menu);
+  const r = e.currentTarget.getBoundingClientRect();
+  menu.style.top = `${r.bottom + 6}px`;
+  menu.style.left = `${Math.max(8, r.right - 240)}px`;
+});
+document.getElementById('dockToggle').addEventListener('click', () => {
+  state.dockCollapsed = !state.dockCollapsed;
+  document.getElementById('dockBody').style.display = state.dockCollapsed ? 'none' : '';
+  document.getElementById('dockToggle').innerHTML = icon(state.dockCollapsed ? 'chevron' : 'chevron');
+  document.getElementById('dockToggle').style.transform = state.dockCollapsed ? 'rotate(180deg)' : '';
+});
+document.getElementById('zoomIn').addEventListener('click', () => { state.colWidth = Math.min(280, state.colWidth + 24); renderBoard(); decorateNarrowTrips(); });
+document.getElementById('zoomOut').addEventListener('click', () => { state.colWidth = Math.max(120, state.colWidth - 24); renderBoard(); decorateNarrowTrips(); });
+document.addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  state.colWidth = Math.max(82, Math.min(220, state.colWidth + (e.deltaY > 0 ? -12 : 12)));
+  renderBoard(); decorateNarrowTrips();
+}, { passive: false });
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.filterpop, .menu, #filtersBtn, #legendBtn')) {
+    document.getElementById('menuRoot').innerHTML = '';
+  }
+}, true);
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+  if (e.key === 'Escape') {
+    if (document.getElementById('overlayRoot').innerHTML) return closeSheet();
+    if (state.selectedTrip || state.selectedTruck || state.selectedOrder) {
+      state.selectedTrip = null; state.selectedTruck = null; state.selectedOrder = null;
+      renderAll();
+    }
+  }
+});
+
+/* Drag & drop: order → truck row */
+document.addEventListener('dragstart', e => {
+  const card = e.target.closest('[data-order]');
+  if (!card) return;
+  e.dataTransfer.setData('text/plain', card.dataset.order);
+  card.classList.add('dragging');
+});
+document.addEventListener('dragend', e => {
+  document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+  document.querySelectorAll('.row.is-drop').forEach(el => el.classList.remove('is-drop'));
+});
+document.addEventListener('dragover', e => {
+  const row = e.target.closest('.row[data-row]');
+  if (!row) return;
+  e.preventDefault();
+  document.querySelectorAll('.row.is-drop').forEach(el => el.classList.remove('is-drop'));
+  row.classList.add('is-drop');
+});
+document.addEventListener('drop', e => {
+  const row = e.target.closest('.row[data-row]');
+  if (!row) return;
+  e.preventDefault();
+  const orderId = e.dataTransfer.getData('text/plain');
+  row.classList.remove('is-drop');
+  if (orderId) openAssign(orderId);
+});
+
+window.addEventListener('resize', decorateNarrowTrips);
+
+/* Pool width: drag the divider, double-click to reset. */
+(function initPoolResizer() {
+  const resizer = document.getElementById('poolResizer');
+  const work = document.querySelector('.work');
+  let dragging = false;
+  const setWidth = (px) => document.documentElement.style.setProperty('--pool-w', `${Math.round(px)}px`);
+  resizer.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    resizer.classList.add('dragging');
+    document.body.classList.add('resizing-pool');
+    try { resizer.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
+  });
+  resizer.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const left = work.getBoundingClientRect().left;
+    setWidth(Math.max(260, Math.min(560, e.clientX - left)));
+    decorateNarrowTrips();
+  });
+  const stop = () => {
+    dragging = false;
+    resizer.classList.remove('dragging');
+    document.body.classList.remove('resizing-pool');
+  };
+  resizer.addEventListener('pointerup', stop);
+  resizer.addEventListener('pointercancel', stop);
+  resizer.addEventListener('dblclick', () => { setWidth(344); decorateNarrowTrips(); });
+})();
+
+renderAll();
+</script>
+</body>
+</html>

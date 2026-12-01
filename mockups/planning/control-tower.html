@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="ro" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Planning — Control Tower</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+  :root {
+    --bg: #0b0e13;
+    --panel: #12171e;
+    --panel-2: #0f141a;
+    --raise: #171e27;
+    --line: #212a35;
+    --line-2: #2b3644;
+    --txt: #e9edf3;
+    --txt-2: #a7b1c0;
+    --muted: #6b7686;
+    --accent: #ff5a00;
+    --accent-soft: rgba(255, 90, 0, .14);
+    --green: #2fbf71;
+    --amber: #f0a128;
+    --red: #f05252;
+    --blue: #4f8cff;
+    --radius: 10px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--txt);
+    font: 12.5px/1.35 Inter, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  input, select { font: inherit; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: #2a3341; border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ── Shell ─────────────────────────────────────────────────────────── */
+  .shell { display: grid; grid-template-columns: 56px minmax(0, 1fr); height: 100vh; }
+
+  .rail {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 0; background: #0a0d12; border-right: 1px solid var(--line);
+  }
+  .rail .logo {
+    width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+    background: linear-gradient(160deg, #ff7a2f, var(--accent)); color: #fff;
+    font-size: 12px; font-weight: 900; margin-bottom: 8px;
+  }
+  .rail button {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    color: var(--muted); transition: background .12s, color .12s;
+  }
+  .rail button:hover { background: #141a21; color: var(--txt-2); }
+  .rail button.on { background: var(--accent-soft); color: var(--accent); }
+  .rail .spacer { flex: 1; }
+
+  .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+
+  /* ── Top bar ───────────────────────────────────────────────────────── */
+  .topbar {
+    display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    height: 48px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; letter-spacing: -.01em; }
+  .brand span { color: var(--muted); font-weight: 600; }
+  .crumbs { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+  .crumbs b { color: var(--txt); font-weight: 650; }
+  .grow { flex: 1; }
+
+  .search {
+    display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px;
+    border: 1px solid var(--line); border-radius: 8px; background: #0d1218; min-width: 220px;
+  }
+  .search input { background: none; border: 0; outline: none; color: var(--txt); width: 100%; font-size: 11.5px; }
+  .search input::placeholder { color: var(--muted); }
+  kbd { font: 600 9px/1 Inter, sans-serif; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 2px 3px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--raise);
+    color: var(--txt-2); font-size: 11.5px; font-weight: 600; transition: background .12s, color .12s, border-color .12s;
+  }
+  .btn:hover { background: #1d2530; color: var(--txt); }
+  .btn.primary { background: var(--accent); border-color: #e14f00; color: #fff; font-weight: 700; }
+  .btn.primary:hover { background: #ff6a17; }
+  .btn.icon { width: 28px; padding: 0; justify-content: center; }
+  .btn[aria-pressed="true"] { border-color: rgba(255, 90, 0, .5); background: var(--accent-soft); color: var(--accent); }
+  .btn .count {
+    min-width: 16px; height: 15px; padding: 0 4px; border-radius: 5px; background: #2a3341;
+    font-size: 9.5px; font-weight: 800; display: inline-grid; place-items: center; color: var(--txt-2);
+  }
+
+  /* ── Stat line ─────────────────────────────────────────────────────── */
+  .stats { display: flex; align-items: stretch; height: 40px; border-bottom: 1px solid var(--line); background: var(--panel-2); flex-shrink: 0; }
+  .stat {
+    display: flex; align-items: center; gap: 7px; padding: 0 14px; border-right: 1px solid var(--line);
+    font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700;
+  }
+  .stat b { font-size: 14px; letter-spacing: -.02em; text-transform: none; color: var(--txt); font-weight: 800; }
+  .stat small { font-size: 10px; letter-spacing: 0; text-transform: none; color: var(--muted); font-weight: 500; }
+  .stat[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+  .stat[aria-pressed="true"] b { color: var(--accent); }
+  .stat .d { width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); }
+  .stat .d.g { background: var(--green); }
+  .stat .d.a { background: var(--amber); }
+  .stat .d.r { background: var(--red); }
+
+  /* ── Stage ─────────────────────────────────────────────────────────── */
+  .stage { flex: 1; min-height: 0; display: grid; grid-template-columns: 296px minmax(0, 1fr); gap: 1px; background: var(--line); }
+  .stage.has-inspector { grid-template-columns: 296px minmax(0, 1fr) 348px; }
+  .panel { background: var(--panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+
+  .phead {
+    display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; flex-shrink: 0;
+    border-bottom: 1px solid var(--line); background: var(--panel-2);
+  }
+  .phead h2 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--txt-2); }
+  .phead .count { min-width: 18px; height: 17px; padding: 0 5px; border-radius: 5px; background: #1e2731; font-size: 10px; font-weight: 800; color: var(--txt-2); display: inline-grid; place-items: center; }
+  .phead .count.hot { background: var(--accent-soft); color: var(--accent); }
+
+  /* Pool */
+  .pool-list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .order {
+    position: relative; border: 1px solid var(--line); border-radius: 9px; background: #141a21;
+    padding: 8px 10px 8px 12px; cursor: grab; transition: border-color .12s, background .12s;
+  }
+  .order:hover { border-color: var(--line-2); background: #171e26; }
+  .order::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--line-2); }
+  .order[data-p="urgent"]::before { background: var(--red); }
+  .order[data-p="high"]::before { background: var(--amber); }
+  .order .o-top { display: flex; align-items: center; gap: 6px; }
+  .order .ref { font-size: 11px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; flex-shrink: 0; }
+  .order .client { margin-left: auto; font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+  .order .route { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11.5px; color: var(--txt-2); }
+  .order .route b { color: var(--txt); font-weight: 600; }
+  .order .meta { display: flex; gap: 8px; margin-top: 5px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tag {
+    display: inline-flex; align-items: center; height: 15px; padding: 0 4px; border-radius: 4px;
+    font-size: 8.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  }
+  .tag.red { background: rgba(240, 82, 82, .16); color: #ff9090; }
+  .tag.amber { background: rgba(240, 161, 40, .16); color: #ffc76b; }
+  .tag.green { background: rgba(47, 191, 113, .16); color: #6ee2a2; }
+  .tag.blue { background: rgba(79, 140, 255, .16); color: #9dbcff; }
+  .tag.grey { background: #1e2731; color: var(--txt-2); }
+
+  /* Board */
+  .board { overflow: auto; position: relative; }
+  .grid-head {
+    position: sticky; top: 0; z-index: 5; display: grid; background: var(--panel-2);
+    border-bottom: 1px solid var(--line); height: 44px;
+  }
+  .grid-head .corner {
+    position: sticky; left: 0; z-index: 6; background: var(--panel-2); border-right: 1px solid var(--line);
+    display: flex; align-items: center; padding: 0 12px; font-size: 9.5px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--muted); font-weight: 700;
+  }
+  .day {
+    border-left: 1px solid var(--line); padding: 0 10px; display: flex; flex-direction: column; justify-content: center;
+  }
+  .day b { font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--txt-2); font-weight: 700; }
+  .day span { font-size: 10px; color: var(--muted); margin-top: 1px; }
+  .day.today { background: rgba(255, 90, 0, .06); box-shadow: inset 0 2px 0 var(--accent); }
+  .day.today b, .day.today span { color: var(--accent); }
+
+  .rows { position: relative; }
+  .row { display: grid; border-bottom: 1px solid var(--line); position: relative; }
+  .truck {
+    position: sticky; left: 0; z-index: 4; background: var(--panel); border-right: 1px solid var(--line);
+    padding: 7px 10px; display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    cursor: pointer; transition: background .12s;
+  }
+  .truck:hover { background: #151b23; }
+  .truck .plate {
+    align-self: flex-start; font-size: 10.5px; font-weight: 800; letter-spacing: .04em;
+    padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line-2); background: #161d26; color: var(--txt);
+  }
+  .truck .who { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--txt-2); }
+  .avatar {
+    width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+    font-size: 7.5px; font-weight: 800; color: var(--accent); background: var(--accent-soft); border: 1px solid rgba(255, 90, 0, .28);
+  }
+  .truck .cap { display: flex; align-items: center; gap: 6px; font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .truck .cap .bar { width: 34px; height: 3px; border-radius: 99px; background: #202834; overflow: hidden; }
+  .truck .cap .bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .truck .cap .bar i.full { background: var(--red); }
+
+  /* The lane must span every day column, otherwise trip widths are
+     percentages of a single 132px day. */
+  .lane { position: relative; grid-column: 2 / -1; }
+
+  .trip {
+    position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px;
+    min-width: 0; max-width: calc(100% - 6px);
+    padding: 6px 8px 12px; border-radius: 8px; text-align: left;
+    background: #1a222c; border: 1px solid var(--line-2); border-left: 2px solid var(--line-2);
+    color: var(--txt); overflow: hidden; transition: background .12s, border-color .12s, transform .12s;
+  }
+  .trip:hover { background: #1f2833; border-color: #3a475a; transform: translateY(-1px); }
+  .trip.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .trip[data-status="active"] { border-left-color: var(--green); }
+  .trip[data-status="planned"] { border-left-color: var(--blue); }
+  .trip[data-risk="warn"] { border-left-color: var(--amber); }
+  .trip[data-risk="late"] { border-left-color: var(--red); }
+  .trip .id { font-size: 10.5px; font-weight: 800; letter-spacing: .01em; display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .trip .rt { font-size: 10.5px; color: var(--txt-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .trip .tm { font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .trip .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #0e1319; }
+  .trip .prog i { display: block; height: 100%; background: var(--accent); }
+  .trip[data-status="active"] .prog i { background: var(--green); }
+
+  .nowline { position: absolute; top: 44px; bottom: 0; width: 1px; background: var(--accent); z-index: 3; opacity: .55; pointer-events: none; }
+  .nowline::before { content: ""; position: absolute; top: -3px; left: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+  /* Inspector */
+  .inspector { display: none; }
+  .stage.has-inspector .inspector { display: flex; }
+  .ins-body { overflow-y: auto; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .ins-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  .ins-head .kicker { font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .ins-head h3 { margin: 3px 0 0; font-size: 16px; font-weight: 800; letter-spacing: -.02em; }
+  .ins-head .sub { margin-top: 2px; font-size: 11px; color: var(--txt-2); display: flex; align-items: center; gap: 6px; }
+
+  .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .kv > div { background: #141a21; padding: 7px 9px; }
+  .kv .k { font-size: 9px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .kv .v { font-size: 11.5px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .sec-title { font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+
+  .stops { display: flex; flex-direction: column; gap: 0; }
+  .stop { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: start; padding: 6px 0; position: relative; }
+  .stop + .stop { border-top: 1px solid var(--line); }
+  .stop .dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 4px; background: #202a36; border: 1px solid var(--line-2); }
+  .stop.done .dot { background: var(--accent); border-color: var(--accent); }
+  .stop.next .dot { border-color: var(--accent); }
+  .stop .city { font-size: 11.5px; font-weight: 600; }
+  .stop .when { font-size: 10px; color: var(--muted); margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .stop .state { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .eta {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border: 1px solid rgba(255, 90, 0, .3); background: var(--accent-soft); border-radius: 8px; padding: 9px 10px;
+  }
+  .eta .k { font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); font-weight: 800; }
+  .eta .v { font-size: 15px; font-weight: 800; letter-spacing: -.02em; }
+
+  .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .counts div { background: #141a21; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; }
+  .counts .k { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .counts .v { font-size: 12px; font-weight: 700; margin-top: 2px; }
+
+  .ins-foot { margin-top: auto; display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .ins-foot .btn { flex: 1; justify-content: center; }
+
+  /* Status bar */
+  .statusbar {
+    height: 30px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px;
+    border-top: 1px solid var(--line); background: var(--panel-2); font-size: 10.5px; color: var(--muted);
+  }
+  .statusbar .legend { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .statusbar .swatch { width: 6px; height: 6px; border-radius: 2px; }
+  .statusbar .zoom { display: flex; gap: 2px; margin-left: auto; }
+  .statusbar .zoom button { width: 22px; height: 20px; border-radius: 5px; border: 1px solid var(--line); color: var(--txt-2); display: grid; place-items: center; }
+  .statusbar .zoom button:hover { background: var(--raise); }
+
+  /* Overlay: assign impact sheet */
+  .overlay { position: fixed; inset: 0; background: rgba(5, 8, 12, .6); backdrop-filter: blur(2px); display: grid; place-items: center; z-index: 50; }
+  .sheet { width: 560px; max-height: 78vh; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 30px 80px rgba(0, 0, 0, .6); display: flex; flex-direction: column; overflow: hidden; }
+  .sheet-head { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+  .sheet-head h3 { margin: 0; font-size: 14px; font-weight: 800; }
+  .sheet-head p { margin: 2px 0 0; font-size: 10.5px; color: var(--muted); }
+  .sheet-body { overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .sheet-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px; border-top: 1px solid var(--line); }
+  .impact { display: flex; align-items: center; gap: 8px; font-size: 11px; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; color: var(--txt-2); }
+  .impact b { color: var(--txt); font-weight: 700; }
+  .impact .ok { color: var(--green); font-weight: 700; }
+  .impact .warn { color: var(--amber); font-weight: 700; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="rail">
+    <div class="logo">H</div>
+    <button class="on" title="Planning" data-icon="grid"></button>
+    <button title="Comenzi" data-icon="box"></button>
+    <button title="Curse" data-icon="route"></button>
+    <button title="Flotă" data-icon="truck"></button>
+    <button title="Șoferi" data-icon="user"></button>
+    <button title="Rapoarte" data-icon="chart"></button>
+    <div class="spacer"></div>
+    <button title="Setări" data-icon="cog"></button>
+  </nav>
+
+  <div class="col">
+    <header class="topbar">
+      <div class="brand">HapCargo <span>/</span></div>
+      <div class="crumbs"><b>Planificare</b> <span>·</span> Control tower</div>
+      <div class="grow"></div>
+      <div class="search">
+        <span data-icon="search"></span>
+        <input id="q" placeholder="Caută cursă, camion, client…" />
+        <kbd>Ctrl K</kbd>
+      </div>
+      <select class="btn" id="group" style="padding-right:6px">
+        <option value="truck">Camion</option>
+        <option value="driver">Șofer</option>
+        <option value="trailer">Remorcă</option>
+      </select>
+      <button class="btn" id="mapBtn" data-icon="pin">Hartă</button>
+      <button class="btn" id="filtersBtn" data-icon="filter">Filtre <span class="count" id="fcount" hidden>0</span></button>
+      <button class="btn primary">Transport nou</button>
+    </header>
+
+    <div class="stats" id="stats"></div>
+
+    <main class="stage" id="stage">
+      <section class="panel pool">
+        <div class="phead">
+          <h2>Neasignate</h2>
+          <span class="count hot" id="poolCount">0</span>
+          <div class="grow"></div>
+          <button class="btn icon" title="Doar urgente" data-icon="alert"></button>
+        </div>
+        <div class="pool-list" id="poolList"></div>
+      </section>
+
+      <section class="panel board" id="board"></section>
+
+      <aside class="panel inspector" id="inspector">
+        <div class="phead">
+          <h2>Cursă</h2>
+          <div class="grow"></div>
+          <button class="btn icon" id="closeIns" title="Închide (Esc)" data-icon="close"></button>
+        </div>
+        <div class="ins-body" id="insBody"></div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <div class="legend"><i class="swatch" style="background:var(--green)"></i> În cursă</div>
+      <div class="legend"><i class="swatch" style="background:var(--blue)"></i> Planificat</div>
+      <div class="legend"><i class="swatch" style="background:var(--amber)"></i> La limită</div>
+      <div class="legend"><i class="swatch" style="background:var(--red)"></i> Risc</div>
+      <div class="legend"><i class="swatch" style="background:var(--accent)"></i> Acum</div>
+      <span id="lastSync">actualizat acum 12s</span>
+      <div class="zoom">
+        <button id="zOut" data-icon="minus"></button>
+        <button id="zIn" data-icon="plus"></button>
+      </div>
+    </footer>
+  </div>
+</div>
+<div id="overlayRoot"></div>
+
+<script>
+/* ── Icons ────────────────────────────────────────────────────────────── */
+const ICONS = {
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  box: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  route: '<circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H14a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h1"/>',
+  truck: '<path d="M3 7h10v9H3z"/><path d="M13 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  cog: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-3.5-3.5"/>',
+  pin: '<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.2"/>',
+  filter: '<path d="M3 5h18l-7 8v6l-4-2v-4z"/>',
+  alert: '<path d="M12 3l9 16H3z"/><path d="M12 9v4M12 16h.01"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+};
+const icon = (n, s = 14) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
+document.querySelectorAll('[data-icon]').forEach(el => { el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)); });
+
+/* ── Data (shape mirrors the real planning API) ────────────────────────── */
+const D = (d, h = 0, m = 0) => new Date(2026, 10, d, h, m);
+const RANGE_START = D(13), RANGE_END = D(20);
+
+const trucks = [
+  { id: 't1', plate: 'AR 67 WT', brand: 'Renault', model: 'T480', driver: 'Gabriel Constantin', trailer: 'VL 61 TWZ', status: 'active', loadPct: 34, capT: 21.2 },
+  { id: 't2', plate: 'BN 59 XUL', brand: 'Volvo', model: 'FH 500', driver: 'Ion Florea', trailer: 'B 18 GIP', status: 'active', loadPct: 12, capT: 21.2 },
+  { id: 't3', plate: 'CJ 33 ZTF', brand: 'Volvo', model: 'FH 500', driver: 'Grigore Petru', trailer: 'TR 95 XDT', status: 'maintenance', loadPct: 0, capT: 22 },
+  { id: 't4', plate: 'CJ 40 GRN', brand: 'DAF', model: 'CF 340', driver: 'Cătălin Stan', trailer: 'PH 62 YXE', status: 'idle', loadPct: 0, capT: 18 },
+  { id: 't5', plate: 'BH 12 ABC', brand: 'Mercedes', model: 'Actros', driver: 'Sorin Popa', trailer: 'BH 44 RTE', status: 'idle', loadPct: 0, capT: 24 },
+  { id: 't6', plate: 'TM 88 XYZ', brand: 'Scania', model: 'R450', driver: 'Andrei Luca', trailer: 'TM 12 KLD', status: 'active', loadPct: 61, capT: 24 },
+];
+
+const trips = [
+  { id: 'TRP-2026-0007', tripNumber: 'TRP-2026-0007', truckId: 't1', from: 'Ecully', to: 'Soest', plannedDeparture: D(13, 0), plannedArrival: D(13, 20), km: 714, status: 'active', risk: 'warn', progress: .42, orders: 2, revenue: 2480,
+    stops: [
+      { city: 'Ecully', type: 'pickup', window: '00:00–08:30', state: 'done' },
+      { city: 'Soest', type: 'delivery', window: '15:00–20:00', state: 'next' },
+    ],
+    costs: { fuel: 486, tolls: 132, driver: 420, fixed: 120 } },
+  { id: 'TRP-2026-0008', tripNumber: 'TRP-2026-0008', truckId: 't2', from: 'Rotterdam', to: 'Ploiești', plannedDeparture: D(13, 6), plannedArrival: D(15, 14, 30), km: 2145, status: 'active', risk: 'ok', progress: .18, orders: 1, revenue: 3950,
+    stops: [
+      { city: 'Rotterdam', type: 'pickup', window: '06:00–09:00', state: 'done' },
+      { city: 'Ploiești', type: 'delivery', window: '10:00–14:30', state: 'next' },
+    ],
+    costs: { fuel: 1430, tolls: 388, driver: 640, fixed: 120 } },
+  { id: 'TRP-2026-0009', tripNumber: 'TRP-2026-0009', truckId: 't6', from: 'Timișoara', to: 'Utrecht', plannedDeparture: D(13, 14), plannedArrival: D(15, 9), km: 1683, status: 'planned', risk: 'late', progress: 0, orders: 3, revenue: 3120,
+    stops: [
+      { city: 'Timișoara', type: 'pickup', window: '14:00–17:00', state: 'next' },
+      { city: 'Arad', type: 'pickup', window: '18:30–19:30', state: 'pending' },
+      { city: 'Utrecht', type: 'delivery', window: '06:00–09:00', state: 'pending' },
+    ],
+    costs: { fuel: 1132, tolls: 302, driver: 520, fixed: 120 } },
+  { id: 'TRP-2026-0010', tripNumber: 'TRP-2026-0010', truckId: 't4', from: 'București', to: 'Eindhoven', plannedDeparture: D(14, 5), plannedArrival: D(16, 18), km: 2288, status: 'planned', risk: 'ok', progress: 0, orders: 1, revenue: 4200,
+    stops: [
+      { city: 'București', type: 'pickup', window: '05:00–08:00', state: 'pending' },
+      { city: 'Eindhoven', type: 'delivery', window: '14:00–18:00', state: 'pending' },
+    ],
+    costs: { fuel: 1520, tolls: 410, driver: 700, fixed: 120 } },
+  { id: 'TRP-2026-0011', tripNumber: 'TRP-2026-0011', truckId: 't1', from: 'Soest', to: 'Hamburg', plannedDeparture: D(14, 8), plannedArrival: D(14, 19), km: 372, status: 'planned', risk: 'ok', progress: 0, orders: 1, revenue: 1180,
+    stops: [
+      { city: 'Soest', type: 'pickup', window: '08:00–10:00', state: 'pending' },
+      { city: 'Hamburg', type: 'delivery', window: '16:00–19:00', state: 'pending' },
+    ],
+    costs: { fuel: 254, tolls: 68, driver: 210, fixed: 120 } },
+  { id: 'TRP-2026-0012', tripNumber: 'TRP-2026-0012', truckId: 't6', from: 'Hamburg', to: 'Bacău', plannedDeparture: D(16, 4), plannedArrival: D(18, 12), km: 1860, status: 'planned', risk: 'ok', progress: 0, orders: 2, revenue: 3450,
+    stops: [
+      { city: 'Hamburg', type: 'pickup', window: '04:00–07:00', state: 'pending' },
+      { city: 'Bacău', type: 'delivery', window: '08:00–12:00', state: 'pending' },
+    ],
+    costs: { fuel: 1250, tolls: 340, driver: 580, fixed: 120 } },
+  { id: 'TRP-2026-0013', tripNumber: 'TRP-2026-0013', truckId: 't2', from: 'Ploiești', to: 'Rotterdam', plannedDeparture: D(17, 6), plannedArrival: D(19, 10), km: 2140, status: 'planned', risk: 'ok', progress: 0, orders: 1, revenue: 3880,
+    stops: [
+      { city: 'Ploiești', type: 'pickup', window: '06:00–09:30', state: 'pending' },
+      { city: 'Rotterdam', type: 'delivery', window: '06:00–10:00', state: 'pending' },
+    ],
+    costs: { fuel: 1420, tolls: 380, driver: 620, fixed: 120 } },
+];
+
+const orders = [
+  { id: 'ORD-2024-007', orderNumber: 'ORD-2024-007', client: 'Baltic Express', from: 'Eindhoven', to: 'Brașov', pallets: 33, weightKg: 10791, ldm: 13.2, priority: 'urgent', type: 'FTL' },
+  { id: 'ORD-2024-026', orderNumber: 'ORD-2024-026', client: 'LogiRom Internațional', from: 'Ploiești', to: 'Rotterdam', pallets: 26, weightKg: 14421, ldm: 10.4, priority: 'high', type: 'FTL' },
+  { id: 'ORD-2024-028', orderNumber: 'ORD-2024-028', client: 'RomCargo', from: 'Timișoara', to: 'Utrecht', pallets: 18, weightKg: 14630, ldm: 7.2, priority: 'normal', type: 'FTL', adr: true },
+  { id: 'ORD-2024-030', orderNumber: 'ORD-2024-030', client: 'Dunărea Trans', from: 'Bacău', to: 'Hamburg', pallets: 33, weightKg: 10560, ldm: 13.2, priority: 'normal', type: 'DEDICATED' },
+  { id: 'ORD-2024-027', orderNumber: 'ORD-2024-027', client: 'FastTrans Euro', from: 'Cluj-Napoca', to: 'Amsterdam', pallets: 16, weightKg: 11510, ldm: 6.4, priority: 'high', type: 'LTL' },
+  { id: 'ORD-2024-029', orderNumber: 'ORD-2024-029', client: 'Baltic Express', from: 'București', to: 'Eindhoven', pallets: 18, weightKg: 8502, ldm: 7.2, priority: 'urgent', type: 'FTL' },
+];
+
+/* ── State ────────────────────────────────────────────────────────────── */
+const state = {
+  grouping: 'truck',
+  selectedTrip: null,
+  filterRisk: 'all',
+  search: '',
+  colWidth: 132,
+};
+
+const truckById = id => trucks.find(t => t.id === id);
+const tripById = id => trips.find(t => t.id === id);
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtNum = n => new Intl.NumberFormat('ro-RO').format(Math.round(n));
+const fmtDate = d => d.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short' });
+const pctOfRange = t => Math.max(0, Math.min(100, ((t - RANGE_START.getTime()) / (RANGE_END.getTime() - RANGE_START.getTime())) * 100));
+
+const visibleTrips = () => trips.filter(t => {
+  if (state.filterRisk === 'risk' && t.risk === 'ok') return false;
+  if (state.filterRisk === 'active' && t.status !== 'active') return false;
+  const q = state.search.trim().toLowerCase();
+  if (!q) return true;
+  const truck = truckById(t.truckId);
+  return [t.id, t.from, t.to, truck.plate, truck.driver].join(' ').toLowerCase().includes(q);
+});
+
+/* ── Stats line ───────────────────────────────────────────────────────── */
+function renderStats() {
+  const planned = trips.length;
+  const km = trips.reduce((s, t) => s + t.km, 0);
+  const active = trips.filter(t => t.status === 'active').length;
+  const atRisk = trips.filter(t => t.risk !== 'ok').length;
+  const urgent = orders.filter(o => o.priority === 'urgent').length;
+  const items = [
+    { risk: 'all', label: 'Planificate', value: planned, sub: `${fmtNum(km)} km`, dot: '' },
+    { risk: 'all', label: 'Neasignate', value: orders.length, sub: `${urgent} urgente`, dot: 'a' },
+    { risk: 'risk', label: 'Atenție', value: atRisk, sub: 'ferestre la limită', dot: 'r' },
+    { risk: 'active', label: 'În cursă', value: active, sub: 'camioane pe drum', dot: 'g' },
+  ];
+  document.getElementById('stats').innerHTML = items.map(i => `
+    <button class="stat" data-risk-filter="${i.risk}" aria-pressed="${i.risk !== 'all' && state.filterRisk === i.risk}">
+      <i class="d ${i.dot}"></i>${i.label}<b>${i.value}</b><small>${i.sub}</small>
+    </button>`).join('');
+}
+
+/* ── Pool ─────────────────────────────────────────────────────────────── */
+function renderPool() {
+  const q = state.search.trim().toLowerCase();
+  const list = orders.filter(o => !q || [o.orderNumber, o.client, o.from, o.to].join(' ').toLowerCase().includes(q));
+  document.getElementById('poolCount').textContent = list.length;
+  document.getElementById('poolList').innerHTML = list.map(o => `
+    <article class="order" data-p="${o.priority}" data-order="${o.id}" draggable="true">
+      <div class="o-top">
+        <span class="ref">${o.orderNumber}</span>
+        ${o.priority === 'urgent' ? '<span class="tag red">Urgent</span>' : o.priority === 'high' ? '<span class="tag amber">Prioritar</span>' : ''}
+        ${o.adr ? '<span class="tag blue">ADR</span>' : ''}
+        <span class="client">${o.client}</span>
+      </div>
+      <div class="route"><b>${o.from}</b> → <b>${o.to}</b></div>
+      <div class="meta">
+        <span>${o.pallets} plt</span><span>${fmtNum(o.weightKg)} kg</span><span>${o.ldm} LDM</span><span style="margin-left:auto">${o.type}</span>
+      </div>
+    </article>`).join('') || '<div class="empty">Nicio comandă pentru filtrul curent.</div>';
+}
+
+/* ── Board ────────────────────────────────────────────────────────────── */
+function daysOfWeek() {
+  const out = [];
+  for (let i = 0; i < 7; i++) out.push(new Date(2026, 10, 13 + i));
+  return out;
+}
+
+function rowIdentity(truck) {
+  if (state.grouping === 'driver') return { primary: truck.driver, meta: truck.plate, who: truck.plate + ' · ' + truck.trailer };
+  if (state.grouping === 'trailer') return { primary: truck.trailer, meta: truck.model, who: truck.plate + ' · ' + truck.driver };
+  return { primary: truck.plate, meta: `${truck.brand} ${truck.model}`, who: truck.driver };
+}
+
+function renderBoard() {
+  const days = daysOfWeek();
+  const template = `196px repeat(7, minmax(${state.colWidth}px, 1fr))`;
+  const today = new Date();
+  const isToday = d => d.toDateString() === today.toDateString();
+
+  const head = `<div class="grid-head" style="grid-template-columns:${template}">
+    <div class="corner">Camion / timp</div>
+    ${days.map(d => `<div class="day ${isToday(d) ? 'today' : ''}">
+        <b>${d.toLocaleDateString('ro-RO', { weekday: 'short' })}</b>
+        <span>${fmtDate(d)}</span>
+      </div>`).join('')}
+  </div>`;
+
+  const rows = trucks.map(truck => {
+    const who = rowIdentity(truck);
+    const list = visibleTrips().filter(t => t.truckId === truck.id).sort((a, b) => a.plannedDeparture - b.plannedDeparture);
+    // Stack overlapping trips instead of squeezing them into one bar.
+    const lanes = [];
+    list.forEach(trip => {
+      let lane = 0;
+      while (lanes[lane] && lanes[lane].some(o => o.plannedDeparture < trip.plannedArrival && trip.plannedDeparture < o.plannedArrival)) lane++;
+      (lanes[lane] = lanes[lane] || []).push(trip);
+      trip._lane = lane;
+    });
+    const maxLane = Math.max(0, lanes.length - 1);
+    const rowH = 62 + maxLane * 8;
+
+    return `<div class="row" style="grid-template-columns:${template};min-height:${rowH}px">
+      <div class="truck" data-truck="${truck.id}">
+        <span class="plate">${who.primary}</span>
+        <span class="who"><span class="avatar">${truck.driver.split(' ').map(x => x[0]).join('').slice(0, 2)}</span>${who.who}</span>
+        <span class="cap">
+          <span class="bar"><i class="${truck.loadPct > 85 ? 'full' : ''}" style="width:${truck.loadPct}%"></i></span>
+          ${truck.loadPct}% · ${(truck.capT * truck.loadPct / 100).toFixed(1)}/${truck.capT} t
+        </span>
+      </div>
+      <div class="lane">
+        ${list.map(trip => {
+          const left = pctOfRange(trip.plannedDeparture.getTime());
+          const right = pctOfRange(trip.plannedArrival.getTime());
+          const width = Math.max(2, right - left);
+          return `<button class="trip ${state.selectedTrip === trip.id ? 'selected' : ''}"
+            data-trip="${trip.id}" data-status="${trip.status}" data-risk="${trip.risk}"
+            title="${trip.tripNumber} · ${trip.from} → ${trip.to}"
+            style="left:calc(${left}% + 3px);width:calc(${width}% - 6px);top:${5 + trip._lane * 8}px;bottom:${5 + (maxLane - trip._lane) * 8}px">
+            <span class="id">#${trip.id.slice(-4)} ${statusChip(trip)}</span>
+            <span class="rt">${trip.from} → ${trip.to}</span>
+            <span class="tm">${fmtTime(trip.plannedDeparture)}–${fmtTime(trip.plannedArrival)} · ${fmtNum(trip.km)} km</span>
+            <span class="prog"><i style="width:${Math.round(trip.progress * 100)}%"></i></span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }).join('');
+
+  const nowPct = pctOfRange(Date.now());
+  document.getElementById('board').innerHTML = head + `<div class="rows">${rows}
+    <div class="nowline" style="left:calc(196px + (100% - 196px) * ${nowPct / 100})"></div>
+  </div>`;
+}
+
+function statusChip(trip) {
+  if (trip.risk === 'late') return '<span class="tag red">Risc</span>';
+  if (trip.risk === 'warn') return '<span class="tag amber">Limită</span>';
+  if (trip.status === 'active') return '<span class="tag green">Activ</span>';
+  return '<span class="tag grey">Plan</span>';
+}
+
+/* ── Inspector ────────────────────────────────────────────────────────── */
+function renderInspector() {
+  const stage = document.getElementById('stage');
+  const body = document.getElementById('insBody');
+  const trip = state.selectedTrip ? tripById(state.selectedTrip) : null;
+  stage.classList.toggle('has-inspector', Boolean(trip));
+  if (!trip) { body.innerHTML = ''; return; }
+
+  const truck = truckById(trip.truckId);
+  const cost = Object.values(trip.costs).reduce((a, b) => a + b, 0);
+  const late = trip.risk === 'late';
+  const warn = trip.risk === 'warn';
+  const etaColor = late ? 'var(--red)' : warn ? 'var(--amber)' : 'var(--green)';
+
+  body.innerHTML = `
+    <div>
+      <div class="ins-head" style="padding:0 0 10px;border:0">
+        <div class="kicker">${truck.plate} · ${truck.trailer}</div>
+        <h3>${trip.tripNumber}</h3>
+        <div class="sub">${trip.from} → ${trip.to}</div>
+      </div>
+      <div class="eta">
+        <div><div class="k">ETA destinație</div><div class="v" style="color:${etaColor}">${fmtDate(trip.plannedArrival)}, ${fmtTime(trip.plannedArrival)}</div></div>
+        <span class="tag ${late ? 'red' : warn ? 'amber' : 'green'}">${late ? 'Risc' : warn ? 'La limită' : 'La timp'}</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-title">Opriri · ${trip.stops.length}</div>
+      <div class="stops">
+        ${trip.stops.map((s, i) => `
+          <div class="stop ${s.state}">
+            <i class="dot"></i>
+            <div><div class="city">${s.city}</div><div class="when">${s.type === 'pickup' ? 'încărcare' : 'descărcare'} · ${s.window}</div></div>
+            <div class="state">${s.state === 'done' ? 'gata' : s.state === 'next' ? 'următor' : '—'}</div>
+          </div>`).join('')}
+      </div>
+    </div>
+
+    <div class="counts">
+      <div><div class="k">Distanță</div><div class="v">${fmtNum(trip.km)} km</div></div>
+      <div><div class="k">Comenzi</div><div class="v">${trip.orders}</div></div>
+      <div><div class="k">Șofer</div><div class="v" style="font-size:10.5px">${truck.driver.split(' ')[0]}</div></div>
+    </div>
+
+    <div>
+      <div class="sec-title">Venit și cost</div>
+      <div class="kv">
+        <div><div class="k">Venit</div><div class="v">${fmtNum(trip.revenue)} €</div></div>
+        <div><div class="k">Cost</div><div class="v">${fmtNum(cost)} €</div></div>
+        <div><div class="k">Marjă</div><div class="v" style="color:${trip.revenue - cost > 0 ? 'var(--green)' : 'var(--red)'}">${fmtNum(trip.revenue - cost)} €</div></div>
+        <div><div class="k">Încărcare</div><div class="v">${truck.loadPct}%</div></div>
+      </div>
+    </div>`;
+
+  body.insertAdjacentHTML('beforeend', `
+    <div class="ins-foot" style="padding:10px 0 0;border-top:1px solid var(--line)">
+      <button class="btn" data-close-ins>Închide</button>
+      <button class="btn primary">${trip.status === 'active' ? 'Vezi telemetria' : 'Trimite șoferului'}</button>
+    </div>`);
+}
+
+/* ── Render all ───────────────────────────────────────────────────────── */
+function renderAll() {
+  renderStats();
+  renderPool();
+  renderBoard();
+  renderInspector();
+}
+
+/* ── Wiring ───────────────────────────────────────────────────────────── */
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-trip],[data-truck],[data-close-ins],[data-risk-filter]');
+  if (!t) return;
+  if (t.dataset.trip) { state.selectedTrip = t.dataset.trip; renderBoard(); renderInspector(); return; }
+  if (t.dataset.truck) { state.selectedTrip = null; renderBoard(); renderInspector(); return; }
+  if (t.dataset.closeIns !== undefined) { state.selectedTrip = null; renderBoard(); renderInspector(); return; }
+  if (t.dataset.riskFilter) {
+    state.filterRisk = state.filterRisk === t.dataset.riskFilter || t.dataset.riskFilter === 'all' ? 'all' : t.dataset.riskFilter;
+    renderAll();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.selectedTrip) { state.selectedTrip = null; renderBoard(); renderInspector(); }
+});
+
+document.getElementById('q').addEventListener('input', e => { state.search = e.target.value; renderPool(); renderBoard(); });
+document.getElementById('group').addEventListener('change', e => { state.grouping = e.target.value; renderBoard(); });
+document.getElementById('zIn').addEventListener('click', () => { state.colWidth = Math.min(240, state.colWidth + 18); renderBoard(); });
+document.getElementById('zOut').addEventListener('click', () => { state.colWidth = Math.max(104, state.colWidth - 18); renderBoard(); });
+
+renderAll();
+</script>
+</body>
+</html>
