@@ -170,19 +170,23 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
     currentY += 12;
 
     const date = `${fmtDate(s.dateFrom)}${s.timeFrom ? ' ' + s.timeFrom : ''}`;
+    // Route details in their own coloured columns, the same table language as the
+    // cargo block below them.
     autoTable(doc, {
       startY: currentY,
-      theme: 'plain',
-      styles: { halign: 'left', fontSize: 9, cellPadding: 2, textColor: [71, 85, 105] },
-      columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 80 } },
-      body: [
-        ['Location', normalizeText(stopAddress(s) || '—')],
-        ['Date/Time', date],
-        ['Reference', normalizeText(stopReference(s))],
-      ],
+      head: [['Location', 'Date/Time', 'Reference']],
+      body: [[
+        normalizeText(stopAddress(s) || '—'),
+        date,
+        normalizeText(stopReference(s)),
+      ]],
+      theme: 'grid',
+      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
+      bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105], cellPadding: 4 },
+      columnStyles: { 0: { cellWidth: 420 }, 1: { cellWidth: 150 }, 2: { cellWidth: 'auto' } },
       margin: { left: 40, right: 40 },
     });
-    currentY = (doc as any).lastAutoTable.finalY + 10;
+    currentY = (doc as any).lastAutoTable.finalY + 14;
 
     currentY = drawCargoBlock(currentY);
   });
