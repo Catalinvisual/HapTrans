@@ -78,11 +78,48 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
       ['Client', normalizeText(order?.client?.name || '—')],
       ['Price', `€ ${order?.price || 0}`],
       ['Transport Type', transportTypeLabel(order?.transportType)],
-      ['ADR Status', (order?.isAdr || (order?.adrStatus && order?.adrStatus !== 'none')) ? `${(order?.adrStatus || 'ADR').toUpperCase()} (${order?.adrTotalPoints || 0} pts${order?.adrExemptionApplied ? ` - ${order?.adrExemptionApplied}` : ''})` : 'Not Applicable (Non-hazardous)'],
     ],
     margin: { left: 40 },
   });
   currentY = (doc as any).lastAutoTable.finalY + 30;
+
+  // Cargo Section — printed directly under the order it belongs to, so the reader
+  // sees what is being transported without flipping past the route first.
+  pdfSectionTitle(doc, 'Cargo Details', 40, currentY, 'pt');
+  currentY += 10;
+
+  const cargoData = (order?.cargoItems || []).map((c: any) => {
+    // The UN number, class and packing group have their own ADR 5.4 table further
+    // down; here the reader only needs the answer whether the line is ADR or not.
+    const hasAdr = Boolean(c.isAdr || c.unNumber || c.adrClass);
+    return [
+      normalizeText(c.description || '—'),
+      c.quantity || '0',
+      c.unit || '—',
+      c.weightKg ? `${c.weightKg} kg` : '—',
+      c.ldm ? `${c.ldm} ldm` : '—',
+      hasAdr ? 'Yes' : 'No',
+    ];
+  });
+
+  if (cargoData.length > 0) {
+    autoTable(doc, {
+      startY: currentY,
+      head: [['Description', 'Qty', 'Unit', 'Weight', 'LDM', 'ADR']],
+      body: cargoData,
+      theme: 'grid',
+      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
+      bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105] },
+      margin: { left: 40, right: 40 },
+    });
+    currentY = (doc as any).lastAutoTable.finalY + 30;
+  } else {
+    const description = normalizeText(order?.cargoDetails || '');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.text(description || 'No cargo details provided.', 40, currentY + 10);
+    currentY += description ? 35 : 25;
+  }
 
   // Stops Section
   pdfSectionTitle(doc, 'Route & Stops', 40, currentY, 'pt');
@@ -128,39 +165,6 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
       margin: { left: 40, right: 40 },
     });
     currentY = (doc as any).lastAutoTable.finalY + 30;
-  }
-
-  // Cargo Section
-  pdfSectionTitle(doc, 'Cargo Details', 40, currentY, 'pt');
-  currentY += 10;
-
-  const cargoData = (order?.cargoItems || []).map((c: any) => {
-    return [
-      normalizeText(c.description || '—'),
-      c.quantity || '0',
-      c.unit || '—',
-      c.weightKg ? `${c.weightKg} kg` : '—',
-      c.ldm ? `${c.ldm} ldm` : '—',
-      (c.isAdr || c.unNumber) ? normalizeText(`${c.unNumber || 'ADR'} (Cls ${c.adrClass || '—'})`) : '—'
-    ];
-  });
-
-  if (cargoData.length > 0) {
-    autoTable(doc, {
-      startY: currentY,
-      head: [['Description', 'Qty', 'Unit', 'Weight', 'LDM', 'ADR']],
-      body: cargoData,
-      theme: 'grid',
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
-      bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105] },
-      margin: { left: 40, right: 40 },
-    });
-    currentY = (doc as any).lastAutoTable.finalY + 25;
-  } else {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.text('No cargo details provided.', 40, currentY + 10);
-    currentY += 25;
   }
 
   // Official ADR 5.4 Dangerous Goods Transport Section

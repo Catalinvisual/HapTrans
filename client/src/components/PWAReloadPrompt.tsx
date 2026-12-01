@@ -7,6 +7,10 @@ declare const __HAPCARGO_BUILD__: string | undefined;
 const RUNNING_BUILD = typeof __HAPCARGO_BUILD__ !== 'undefined' ? __HAPCARGO_BUILD__ : 'unknown';
 const BUILD_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const SW_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
+/** How long one click may wait for the new worker to finish installing. */
+const INSTALL_TIMEOUT_MS = 15 * 1000;
+/** How long one click may wait for the new worker to take control after SKIP_WAITING. */
+const CLAIM_TIMEOUT_MS = 4 * 1000;
 
 /**
  * Reads the build id of the HTML the host is currently serving. This is the
@@ -29,19 +33,67 @@ async function fetchServedBuild(): Promise<string | null> {
   }
 }
 
+/** Sends SKIP_WAITING to a worker and resolves once it is installed (or the wait ran out). */
+function waitForInstalled(worker: ServiceWorker): Promise<boolean> {
+  if (worker.state === 'installed' || worker.state === 'activated') return Promise.resolve(true);
+  if (worker.state === 'redundant') return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    const finish = (value: boolean) => {
+      window.clearTimeout(timer);
+      worker.removeEventListener('statechange', onChange);
+      resolve(value);
+    };
+    const onChange = () => {
+      if (worker.state === 'installed' || worker.state === 'activated') finish(true);
+      else if (worker.state === 'redundant') finish(false);
+    };
+    const timer = window.setTimeout(() => finish(false), INSTALL_TIMEOUT_MS);
+    worker.addEventListener('statechange', onChange);
+    onChange();
+  });
+}
+
+/**
+ * Promotes the freshly installed worker so it replaces the stale one. Returns
+ * true when a new worker is on its way to control the page.
+ */
+async function activateNewWorker(registration: ServiceWorkerRegistration | null): Promise<boolean> {
+  if (!registration) return false;
+  const candidate = registration.waiting || registration.installing;
+  if (!candidate) return false;
+  const installed = await waitForInstalled(candidate);
+  if (!installed) return false;
+  const worker = registration.waiting || candidate;
+  worker.postMessage({ type: 'SKIP_WAITING' });
+  return true;
+}
+
+/**
+ * Drops the offline copies. Used when no new worker exists yet: without this a
+ * reload is answered from the old precache and the same stale page comes back,
+ * which is what forced dispatchers to press the button again and again.
+ */
+async function clearOfflineCopies(): Promise<void> {
+  if ('caches' in window) {
+    const keys = await caches.keys().catch(() => [] as string[]);
+    await Promise.all(keys.map((key) => caches.delete(key).catch(() => false)));
+  }
+  const registrations = await navigator.serviceWorker?.getRegistrations().catch(() => []) ?? [];
+  await Promise.all(registrations.map((registration) => registration.unregister().catch(() => false)));
+}
+
 export default function PWAReloadPrompt() {
   const { t } = useTranslation();
   const [staleBuild, setStaleBuild] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
-  const updateServiceWorkerRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
+  const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
-    updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return;
-      updateServiceWorkerRef.current = updateServiceWorker;
+      registrationRef.current = registration;
 
       const poll = () => {
         if (!navigator.onLine) return;
@@ -91,12 +143,37 @@ export default function PWAReloadPrompt() {
     if (updating) return;
     setUpdating(true);
     try {
-      if (updateServiceWorkerRef.current) {
-        await updateServiceWorkerRef.current(true);
+      // The periodic poll can be minutes old by the time someone clicks, so the
+      // click itself asks every registration to look for a new worker now.
+      const registrations = await navigator.serviceWorker?.getRegistrations().catch(() => []) ?? [];
+      await Promise.all(registrations.map((registration) => registration.update().catch(() => undefined)));
+      const registration = registrationRef.current || registrations[0] || null;
+      if (registration && !registrationRef.current) registrationRef.current = registration;
+
+      const takingOver = await activateNewWorker(registration);
+      if (takingOver) {
+        // Reload only once the new worker controls this page; reloading earlier
+        // is served from the old precache and looks like the click did nothing.
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          navigator.serviceWorker?.addEventListener('controllerchange', finish, { once: true });
+          window.setTimeout(finish, CLAIM_TIMEOUT_MS);
+        });
+      } else {
+        // No new worker to promote: the stale shell lives in the caches, so clear
+        // them before reloading instead of loading the same page again.
+        await clearOfflineCopies();
       }
     } catch {
-      // Fall through to the plain reload below.
+      await clearOfflineCopies().catch(() => undefined);
     }
+    setStaleBuild(null);
+    setNeedRefresh(false);
     window.location.reload();
   };
 
