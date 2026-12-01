@@ -81,12 +81,10 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
   });
   currentY = (doc as any).lastAutoTable.finalY + 30;
 
-  // Cargo Section — printed directly under the order it belongs to, so the reader
-  // sees what is being transported without flipping past the route first.
-  pdfSectionTitle(doc, 'Cargo Details', 40, currentY, 'pt');
-  currentY += 10;
-
-  const cargoData = (order?.cargoItems || []).map((c: any) => {
+  // Routes and cargo are printed as pairs: every stop is its own route and the
+  // goods carried on that leg sit directly under it, so the reader never has to
+  // guess which cargo belongs to which route.
+  const cargoRows = (order?.cargoItems || []).map((c: any) => {
     // The UN number, class and packing group have their own ADR 5.4 table further
     // down; here the reader only needs the answer whether the line is ADR or not.
     const hasAdr = Boolean(c.isAdr || c.unNumber || c.adrClass);
@@ -100,70 +98,94 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
     ];
   });
 
-  if (cargoData.length > 0) {
+  const drawCargoTable = (startY: number) => {
     autoTable(doc, {
-      startY: currentY,
+      startY,
       head: [['Description', 'Qty', 'Unit', 'Weight', 'LDM', 'ADR']],
-      body: cargoData,
+      body: cargoRows,
       theme: 'grid',
       headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
       bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105] },
       margin: { left: 40, right: 40 },
     });
-    currentY = (doc as any).lastAutoTable.finalY + 30;
-  } else {
-    const description = normalizeText(order?.cargoDetails || '');
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.text(description || 'No cargo details provided.', 40, currentY + 10);
-    currentY += description ? 35 : 25;
-  }
+    return (doc as any).lastAutoTable.finalY + 26;
+  };
 
-  // Stops Section
-  pdfSectionTitle(doc, 'Route & Stops', 40, currentY, 'pt');
-  currentY += 10;
+  const stops = (order?.stops || [])
+    .slice()
+    .sort((a: any, b: any) => (a.sequence || 0) - (b.sequence || 0));
 
-  const stopsData = (order?.stops || []).sort((a: any, b: any) => (a.sequence || 0) - (b.sequence || 0)).map((s: any, i: number) => {
-    const isPickup = s.type === 'pickup';
-    const isDropoff = s.type === 'dropoff';
-    const typeStr = (isPickup ? 'PICKUP' : 'DELIVERY');
-    
+  const stopAddress = (s: any) => {
     let finalAddr = s.address || '';
     if (s.city && !finalAddr.includes(s.city)) {
-       finalAddr += (finalAddr ? ', ' : '') + s.city;
+      finalAddr += (finalAddr ? ', ' : '') + s.city;
     }
     if (s.country && !finalAddr.includes(s.country)) {
-       finalAddr += (finalAddr ? ', ' : '') + s.country;
+      finalAddr += (finalAddr ? ', ' : '') + s.country;
     }
-    const address = [s.companyName, finalAddr].filter(Boolean).join('\n');
-    
-    const date = `${fmtDate(s.dateFrom)}${s.timeFrom ? ' ' + s.timeFrom : ''}`;
+    return [s.companyName, finalAddr].filter(Boolean).join(', ');
+  };
 
+  const stopReference = (s: any) => {
+    const isPickup = s.type === 'pickup';
+    const isDropoff = s.type === 'dropoff' || s.type === 'delivery';
     let ref = s.reference;
     if (isPickup && order?.loadingReference) ref = order.loadingReference;
     if (isDropoff && order?.unloadingReference) ref = order.unloadingReference;
-    if (!ref || ref.toLowerCase() === 'loading' || ref.toLowerCase() === 'unloading') {
-       if (isPickup) ref = order?.loadingReference || order?.customerReference || '—';
-       else if (isDropoff) ref = order?.unloadingReference || order?.customerReference || '—';
-       else ref = '—';
+    const generic = String(ref || '').toLowerCase();
+    if (!ref || generic === 'loading' || generic === 'unloading') {
+      if (isPickup) ref = order?.loadingReference || order?.customerReference || '—';
+      else if (isDropoff) ref = order?.unloadingReference || order?.customerReference || '—';
+      else ref = '—';
     }
+    return ref || '—';
+  };
 
-    return [i + 1, typeStr, normalizeText(address), date, normalizeText(ref)];
-  });
+  const drawCargoBlock = (startY: number) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Cargo Details', 40, startY);
+    let nextY = startY + 8;
+    if (cargoRows.length > 0) return drawCargoTable(nextY);
+    const description = normalizeText(order?.cargoDetails || '');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(description || 'No cargo details provided.', 40, nextY + 6);
+    return nextY + (description ? 28 : 20);
+  };
 
-  if (stopsData.length > 0) {
+  if (stops.length === 0) {
+    // Nothing to pair the goods with: keep one plain cargo section.
+    currentY = drawCargoBlock(currentY + 4);
+  }
+
+  stops.forEach((s: any, index: number) => {
+    const isPickup = s.type === 'pickup';
+    const typeStr = isPickup ? 'PICKUP' : String(s.type || 'delivery').toUpperCase();
+    // The place stays in the Location row below: a long company name in the
+    // heading would run past the page margin.
+    pdfSectionTitle(doc, `Route ${index + 1} · ${typeStr}`, 40, currentY, 'pt');
+    currentY += 12;
+
+    const date = `${fmtDate(s.dateFrom)}${s.timeFrom ? ' ' + s.timeFrom : ''}`;
     autoTable(doc, {
       startY: currentY,
-      head: [['#', 'Type', 'Location', 'Date/Time', 'Reference']],
-      body: stopsData,
-      theme: 'grid',
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
-      bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105] },
-      alternateRowStyles: { fillColor: [250, 252, 253] },
+      theme: 'plain',
+      styles: { halign: 'left', fontSize: 9, cellPadding: 2, textColor: [71, 85, 105] },
+      columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 80 } },
+      body: [
+        ['Location', normalizeText(stopAddress(s) || '—')],
+        ['Date/Time', date],
+        ['Reference', normalizeText(stopReference(s))],
+      ],
       margin: { left: 40, right: 40 },
     });
-    currentY = (doc as any).lastAutoTable.finalY + 30;
-  }
+    currentY = (doc as any).lastAutoTable.finalY + 10;
+
+    currentY = drawCargoBlock(currentY);
+  });
 
   // Official ADR 5.4 Dangerous Goods Transport Section
   const adrItems = (order?.cargoItems || []).filter((c: any) => c.isAdr || c.unNumber || c.adrClass);
