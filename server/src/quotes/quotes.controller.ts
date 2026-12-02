@@ -1,11 +1,15 @@
-import { Controller, Get, Post, Body, Patch, Param, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Res, Req, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { QuotesService } from './quotes.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { PdfService } from '../invoices/pdf.service';
 
 @Controller('quotes')
 export class QuotesController {
-  constructor(private readonly quotesService: QuotesService) {}
+  constructor(
+    private readonly quotesService: QuotesService,
+    private readonly pdfService: PdfService,
+  ) {}
 
   @Post()
   @UseInterceptors(FileInterceptor('attachment'))
@@ -74,5 +78,36 @@ export class QuotesController {
   @Post(':id/convert-to-order')
   async convertToOrder(@Param('id') id: string) {
     return this.quotesService.convertToOrder(id);
+  }
+
+  // ------------------------------------------------------------- versions
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/versions')
+  listVersions(@Param('id') id: string) {
+    return this.quotesService.listVersions(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/versions')
+  createVersion(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    return this.quotesService.createVersion(id, body, req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/versions/:version/accept')
+  acceptVersion(@Param('id') id: string, @Param('version') version: string, @Req() req: any) {
+    return this.quotesService.acceptVersion(id, Number(version), req.user);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get(':id/versions/:version/pdf')
+  async versionPdf(@Param('id') id: string, @Param('version') version: string, @Res() res: any) {
+    const html = await this.quotesService.versionHtml(id, Number(version));
+    const buffer = await this.pdfService.generatePdfFromHtml(html);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="offer-${id.slice(0, 8)}-v${version}.pdf"`,
+    });
+    res.send(buffer);
   }
 }

@@ -749,6 +749,59 @@ export const en: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Cost engine and cost-based pricing',
+      summary: 'One calculation for cost, margin, price and multi-order cost allocation.',
+      blocks: [
+        { kind: 'p', text: 'Orders, the quick calculator, the wizard and Financials all use the same cost engine: the internal cost comes from the TMS model (truck, driver, road tolls) and the price is derived from it. The frontend no longer calculates authoritative prices on its own.' },
+        { kind: 'h', text: 'Margin, not markup' },
+        { kind: 'p', text: 'The margin applies to the selling price: price = cost / (1 − margin). A 1,000 € cost with a 20% margin gives 1,250 €, not 1,200 €. The website and the TMS use the same formula.' },
+        {
+          kind: 'table',
+          head: ['Result', 'Rule'],
+          rows: [
+            ['Internal cost', 'Truck (fixed + variable) + driver + road tolls; missing fields stay missing, never 0.'],
+            ['Break-even', 'Total internal cost; below it the order runs at a loss.'],
+            ['Recommended price', 'Internal cost / (1 − margin).'],
+            ['Tariff price', 'Used only when the internal cost is incomplete; it is labelled explicitly.'],
+            ['Public cost floor', 'The website never prices below the fleet average cost (€/km configured on trucks).'],
+          ],
+        },
+        { kind: 'h', text: 'How to use it' },
+        {
+          kind: 'steps',
+          items: [
+            'Choose the truck and driver for cost, not only for the route.',
+            'Enter the distance; if routing returns no tolls, enter the tolls manually.',
+            'Set the margin you want — it is prefilled from the tariffs, but you can change it per calculation.',
+            'Read the pricing basis: “Price from internal cost + margin” or “Price from tariffs (cost incomplete)”.',
+            'Apply the price to the order or create the order with the calculation data.',
+          ],
+        },
+        { kind: 'h', text: 'Multi-order allocation' },
+        { kind: 'p', text: 'When one trip carries several orders, the trip cost is split on a configurable basis: km, weight, pallets, volume, ldm, time, revenue or a manual share. Each order receives its allocated amount, the basis and its basis value; whatever cannot be allocated stays visible as unallocated, and orders without a value on the chosen basis are flagged, not costed at 0.' },
+        {
+          kind: 'list',
+          items: [
+            'Pick the basis in Financial → Profitability → orders.',
+            'Allocated amount + unallocated amount = the original trip cost.',
+            'A cost is never allocated twice; the allocations are computed on the server.',
+          ],
+        },
+        { kind: 'h', text: 'Driver cost' },
+        { kind: 'p', text: 'If a driver has no pay configured, the system uses the cost rule valid on the calculation date (gross, contributions, pension, holiday allowance, per diem) from Financial → Driver costs. The monthly cost is allocated by trip days and the formula is shown.' },
+        { kind: 'h', text: 'What is still missing' },
+        {
+          kind: 'list',
+          items: [
+            'The “time” basis has no per-order hours in the data, so it stays flagged as missing.',
+            'The public cost-based price depends on the €/km configured on trucks; without it the tariff applies.',
+            'EBITDA, net profit, P&L and some reports (VAT, period closing) are not implemented yet.',
+          ],
+        },
+        { kind: 'warn', text: 'Do not fill missing values with 0 to “make the calculation work”: 0 means a real zero cost. Configure the truck, the driver and the tolls, otherwise the price stays on tariffs and is labelled as such.' },
+      ],
+    },
     clients: {
       title: 'Clients and tariffs',
       summary: 'Keep the commercial file, contact details and portal access in one place.',

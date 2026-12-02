@@ -30,6 +30,21 @@ import { FileText, Calendar, Clock } from 'lucide-react';
 import ActivityTimeline from '../components/ActivityTimeline';
 import DateField from '../components/dashboard/DateField';
 
+/** Ownership / variable cost inputs consumed by the central cost engine. */
+const TRAILER_COST_FIELDS = [
+  { key: 'purchasePrice', label: 'truck_cost_purchase_price', fallback: 'Purchase price (€)', step: '0.01' },
+  { key: 'purchaseDate', label: 'truck_cost_purchase_date', fallback: 'Purchase date', step: undefined, type: 'date' as const },
+  { key: 'residualValue', label: 'truck_cost_residual_value', fallback: 'Estimated residual value (€)', step: '0.01' },
+  { key: 'depreciationMonths', label: 'truck_cost_depreciation_months', fallback: 'Depreciation period (months)', step: '1' },
+  { key: 'leasingMonthly', label: 'truck_cost_leasing_monthly', fallback: 'Leasing / finance rate (€/month)', step: '0.01' },
+  { key: 'insuranceMonthly', label: 'truck_cost_insurance_monthly', fallback: 'Insurance (€/month)', step: '0.01' },
+  { key: 'apkCostAnnual', label: 'truck_cost_apk_annual', fallback: 'APK / inspections (€/year)', step: '0.01' },
+  { key: 'tireCostPerKm', label: 'truck_cost_tire_per_km', fallback: 'Tyres (€/km)', step: '0.001' },
+  { key: 'maintenanceCostPerKm', label: 'maintenanceCostPerKm', fallback: 'Maintenance (€/km)', step: '0.001' },
+  { key: 'parkingMonthly', label: 'truck_cost_parking_monthly', fallback: 'Parking / storage (€/month)', step: '0.01' },
+  { key: 'fridgeCostPerDay', label: 'trailer_cost_fridge_per_day', fallback: 'Refrigeration (€/day)', step: '0.01' },
+] as const;
+
 const TRAILER_TYPES = [
   { value: "mega", label: "trailer_type_mega", default: "Mega" },
   { value: "frigo", label: "trailer_type_frigo", default: "Frigorific (Frigo)" },
@@ -79,6 +94,7 @@ export default function TrailersPage() {
     payloadCapacityWeight: "", maxWeightKg: "", maxLdm: "", maxVolumeCbm: "", payloadCapacityPallets: "",
     heightCm: "", widthCm: "", lengthCm: "", axleCount: "", status: "active",
     apkExpiry: "",
+    ...Object.fromEntries(TRAILER_COST_FIELDS.map(f => [f.key, ""])),
   };
 
   const [form, setForm] = useState(formStore.trailersForm || initialForm);
@@ -127,6 +143,11 @@ export default function TrailersPage() {
         axleCount: form.axleCount ? Number(form.axleCount) : null,
         year: form.year ? Number(form.year) : null,
         apkExpiry: form.apkExpiry || null,
+        ...Object.fromEntries(TRAILER_COST_FIELDS.map(f => [f.key,
+          f.type === 'date'
+            ? ((form as any)[f.key] || null)
+            : ((form as any)[f.key] === '' || (form as any)[f.key] === null ? null : Number((form as any)[f.key])),
+        ])),
       };
       if (editId) {
         await api.patch("/trailers/" + editId, payload);
@@ -198,6 +219,11 @@ export default function TrailersPage() {
       payloadCapacityPallets: tr.payloadCapacityPallets ?? "", heightCm: tr.heightCm ?? "", widthCm: tr.widthCm ?? "",
       lengthCm: tr.lengthCm ?? "", axleCount: tr.axleCount ?? "", status: tr.status || "active",
       apkExpiry: tr.apkExpiry ? tr.apkExpiry.slice(0, 10) : "",
+      ...Object.fromEntries(TRAILER_COST_FIELDS.map(f => {
+        const raw = (tr as any)[f.key];
+        if (raw === null || raw === undefined) return [f.key, ""];
+        return [f.key, f.type === 'date' ? String(raw).slice(0, 10) : raw];
+      })),
     });
     setEditId(tr.id);
     setShowForm(true);
@@ -534,6 +560,23 @@ export default function TrailersPage() {
               />
             </div>
             <div><label className="label font-semibold">{t("status", "Status")}</label><CustomSelect value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={TRAILER_STATUSES.map((o) => ({ value: o.value, label: t(o.label as string) as string }))} /></div>
+            <div className="sm:col-span-2 pt-2 mt-1 border-t border-border/50">
+              <p className="text-xs font-bold text-text-secondary">{t("section_trailer_cost_profile", "Ownership & variable cost profile")}</p>
+              <p className="text-[10px] text-text-muted mt-0.5">{t("vehicle_cost_profile_hint", "Used by the central cost engine. Leasing and depreciation are never added together: a financed vehicle counts its lease, an owned one counts depreciation.")}</p>
+            </div>
+            {TRAILER_COST_FIELDS.map(f => (
+              <div key={f.key}>
+                <label className="label font-semibold">{t(f.label, f.fallback)}</label>
+                <input
+                  type={f.type === 'date' ? 'date' : 'number'}
+                  step={f.type === 'date' ? undefined : f.step}
+                  min={f.type === 'date' ? undefined : 0}
+                  className="input"
+                  value={(form as any)[f.key] ?? ""}
+                  onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                />
+              </div>
+            ))}
           </form>
         </DetailDrawer>
       )}

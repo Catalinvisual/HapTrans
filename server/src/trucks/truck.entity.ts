@@ -100,7 +100,61 @@ export class Truck {
   loadingRule: LoadingRule; // LIFO/FIFO rule for the loading sequence
 
   @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
-  costPerKm: number; // For profit margin calculation
+  costPerKm: number; // All-in managerial €/km (may include fixed cost)
+
+  // --- Ownership cost profile (managerial, dated inputs) -------------------
+  // These feed the central cost model. Depreciation and leasing are kept
+  // apart on purpose: adding both would double-count the vehicle cost.
+  @Column({ nullable: true, type: 'decimal', precision: 12, scale: 2 })
+  purchasePrice: number | null;
+
+  @Column({ nullable: true, type: 'date' })
+  purchaseDate: Date | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 12, scale: 2 })
+  residualValue: number | null;
+
+  @Column({ nullable: true, type: 'int' })
+  depreciationMonths: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  leasingMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  leasingInterestMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  insuranceMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  roadTaxAnnual: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  apkCostAnnual: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  otherFixedMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  parkingMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  washingMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 3 })
+  tireCostPerKm: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 3 })
+  repairCostPerKm: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  adBlueConsumptionL100: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 3 })
+  adBluePricePerLiter: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  downtimeCostPerDay: number | null;
 
   @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
   fuelConsumption: number;

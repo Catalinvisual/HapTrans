@@ -19,6 +19,7 @@ import { fmtMoney } from '../../lib/format';
 import { moveFieldFocus } from '../../lib/fieldNavigation';
 import AdvanceStopAction from '../trips/AdvanceStopAction';
 import { normalizeTransportType } from '../../lib/transportType';
+import { COST_ESTIMATE, MISSING_FIELDS, translateMissing, useCompactT } from '../../lib/financeExtraI18n';
 export interface OrderWizardPrefill {
   pickupAddress?: string;
   deliveryAddress?: string;
@@ -27,6 +28,11 @@ export interface OrderWizardPrefill {
   contactPhone?: string;
   clientName?: string;
   notes?: string;
+  /** Price proposed by the quick calculator (same engine as the website). */
+  price?: string | number;
+  weightKg?: number | string;
+  pallets?: number | string;
+  adr?: boolean;
 }
 interface OrderWizardProps {
   isOpen: boolean;
@@ -314,13 +320,21 @@ export default function OrderWizard({
     }
   }, [isOpen, initialStep, highlightSection, orderId]);
 
-  // Cost estimator state
+  // Cost estimator state. Every number comes from the central cost model
+  // (truck profile, driver profile, toll rules); nothing is hardcoded here.
   const [costEstimate, setCostEstimate] = useState<any>(null);
   const [costLoading, setCostLoading] = useState(false);
   const [isCostRecalculated, setIsCostRecalculated] = useState(false);
-  const [fuelConsumption, setFuelConsumption] = useState(32); // L/100km
-  const [fuelPrice, setFuelPrice] = useState(1.65); // €/L
+  const [estimateTruckId, setEstimateTruckId] = useState('');
+  const [estimateDriverId, setEstimateDriverId] = useState('');
+  const [estimateDistanceKm, setEstimateDistanceKm] = useState('');
+  const [estimateToll, setEstimateToll] = useState('');
+  const [estimateMargin, setEstimateMargin] = useState('');
+  const [trucks, setTrucks] = useState<any[]>([]);
+  const [drivers, setDrivers] = useState<any[]>([]);
   const [confirmedUnprofitable, setConfirmedUnprofitable] = useState(false);
+  const tc = useCompactT(COST_ESTIMATE);
+  const tm = useCompactT(MISSING_FIELDS);
 
 
   const [form, setForm] = useState({
@@ -588,8 +602,22 @@ export default function OrderWizard({
 
         if (prefill) {
           setPickup(prev => ({ ...prev, address: prefill.pickupAddress || '', scheduledDate: prefill.pickupDate || '' }));
-          setDropoff(prev => ({ ...prev, address: prefill.deliveryAddress || '' }));
-          setForm(prev => ({ ...prev, contactPerson: prefill.contactPerson || '', contactPhone: prefill.contactPhone || '', notes: prefill.notes || '' }));
+          setDropoff(prev => ({ ...prev, deliveryAddress: prefill.deliveryAddress || '' }));
+          setForm(prev => ({
+            ...prev,
+            contactPerson: prefill.contactPerson || '',
+            contactPhone: prefill.contactPhone || '',
+            notes: prefill.notes || '',
+            price: prefill.price !== undefined && prefill.price !== null ? String(prefill.price) : prev.price,
+          }));
+          if (prefill.weightKg || prefill.pallets || prefill.adr) {
+            setCargoItems(prev => prev.map((c, i) => i === 0 ? ({
+              ...c,
+              weightKg: prefill.weightKg ? String(prefill.weightKg) : c.weightKg,
+              quantity: prefill.pallets ? Number(prefill.pallets) : c.quantity,
+              isAdr: Boolean(prefill.adr) || c.isAdr,
+            }) : c));
+          }
         }
       }
       // Removed setCurrentStep(0) so the modal respects initialStep / highlightSection
@@ -598,52 +626,113 @@ export default function OrderWizard({
   useEffect(() => {
     setCostEstimate((prev: any) => {
       if (!prev) return prev;
-      const fuelCost = ((prev.distanceKm / 100) * fuelConsumption * fuelPrice);
-      const totalCost = fuelCost + (prev.tollAvailable ? prev.tollCost : 0);
       const agreedPrice = parseFloat(form.price) || 0;
-      const profit = agreedPrice - totalCost;
-      // Prevent unnecessary updates if values haven't changed
-      if (prev.fuelCost === fuelCost && prev.totalCost === totalCost && prev.agreedPrice === agreedPrice && prev.profit === profit) {
-        return prev;
-      }
-      return { ...prev, fuelCost, totalCost, agreedPrice, profit };
+      const profit = prev.totalCost !== null && agreedPrice > 0 ? agreedPrice - prev.totalCost : null;
+      if (prev.agreedPrice === agreedPrice && prev.profit === profit) return prev;
+      return { ...prev, agreedPrice, profit };
     });
-  }, [fuelConsumption, fuelPrice, form.price]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.price]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    api.get('/trucks')
+      .then(r => setTrucks(Array.isArray(r.data) ? r.data : (r.data?.trucks || [])))
+      .catch(() => {});
+    api.get('/drivers')
+      .then(r => setDrivers(Array.isArray(r.data) ? r.data : (r.data?.drivers || [])))
+      .catch(() => {});
+    api.get('/public/tariff-settings')
+      .then(r => {
+        const configured = Number(r.data?.profitMarginPercent);
+        if (Number.isFinite(configured)) setEstimateMargin(String(configured));
+      })
+      .catch(() => {});
+  }, [isOpen]);
 
   const handleCalculateCost = async () => {
-    if (!pickup.latitude || !pickup.longitude || !dropoff.latitude || !dropoff.longitude) {
+    if (!(Number(estimateDistanceKm) > 0) && (!pickup.latitude || !pickup.longitude || !dropoff.latitude || !dropoff.longitude)) {
       toast.error(t('cost_calc_no_coords', 'Please validate pickup and delivery addresses first (Step 2).'));
       return;
     }
     try {
       setCostLoading(true);
       const totalWeightKg = cargoItems.reduce((sum: number, c: any) => sum + (parseFloat(c.weightKg) || 0), 0);
-      const res = await api.get('/routing/estimate', {
-        params: {
-          fromLat: pickup.latitude,
-          fromLng: pickup.longitude,
-          toLat: dropoff.latitude,
-          toLng: dropoff.longitude,
-          weightKg: totalWeightKg || undefined,
-        }
-      });
-      const { distanceKm, durationMin, durationText, tollCost, tollStatus } = res.data;
-      const tollAvailable = tollStatus === 'calculated' && Number.isFinite(Number(tollCost));
-      const parsedToll = tollAvailable ? Number(tollCost) : 0;
-      const fuelCost = ((distanceKm / 100) * fuelConsumption * fuelPrice);
-      const totalCost = fuelCost + parsedToll;
+      const totalPallets = cargoItems.reduce((sum: number, c: any) => sum + (parseInt(c.quantity) || 0), 0);
+      const hasAdr = cargoItems.some((c: any) => c.isAdr);
+      const manualKm = Number(estimateDistanceKm);
+      let distanceKm = manualKm > 0 ? manualKm : 0;
+      let durationText = '';
+      let tollAvailable = false;
+      let parsedToll: number | null = null;
+      if (!(manualKm > 0)) {
+        const res = await api.get('/routing/estimate', {
+          params: {
+            fromLat: pickup.latitude,
+            fromLng: pickup.longitude,
+            toLat: dropoff.latitude,
+            toLng: dropoff.longitude,
+            weightKg: totalWeightKg || undefined,
+          },
+        });
+        distanceKm = Number(res.data?.distanceKm) || 0;
+        durationText = String(res.data?.durationText || '');
+        const tollStatus = res.data?.tollStatus;
+        const tollCost = res.data?.tollCost;
+        tollAvailable = tollStatus === 'calculated' && Number.isFinite(Number(tollCost));
+        parsedToll = tollAvailable ? Number(tollCost) : null;
+      }
+
+      // Internal cost: the central model, fed only with TMS data.
+      const [costRes, priceRes] = await Promise.all([
+        api.post('/finance/cost-estimate', {
+          distanceKm,
+          tollCost: parsedToll === null && estimateToll !== '' ? Number(estimateToll) || 0 : parsedToll,
+          truckId: estimateTruckId || undefined,
+          driverId: estimateDriverId || undefined,
+          revenue: parseFloat(form.price) || undefined,
+          targetMarginPercent: estimateMargin === '' ? undefined : Number(estimateMargin),
+        }).then(r => r.data).catch(() => null),
+        api.post('/pricing/quote', {
+          distanceKm,
+          weightKg: totalWeightKg || 5000,
+          pallets: totalPallets || 10,
+          adr: hasAdr,
+          urgent: form.priority === 'critical',
+          profitMarginPercent: estimateMargin === '' ? undefined : Number(estimateMargin),
+        }).then(r => r.data).catch(() => null),
+      ]);
+
+      if (!costRes && !priceRes) {
+        toast.error(t('cost_calc_error', 'Cost calculation failed. Please try again.'));
+        return;
+      }
+
+      const totalCost = costRes?.costComplete ? Number(costRes.total) : null;
       const agreedPrice = parseFloat(form.price) || 0;
-      const profit = agreedPrice - totalCost;
       setCostEstimate({
         distanceKm,
-        durationMin,
         durationText,
         tollCost: parsedToll,
         tollAvailable,
-        fuelCost,
+        fuelCost: costRes?.components?.fuel?.value ?? null,
+        fuelIncluded: Boolean(costRes?.components?.fuel?.includedInRate),
+        maintenanceCost: costRes?.components?.maintenance?.value ?? null,
+        fixedCost: costRes?.components?.fixed?.value ?? null,
+        vehicleCost: costRes?.components?.vehicle?.value ?? null,
+        driverCost: costRes?.components?.driver?.value ?? null,
         totalCost,
+        partialTotal: costRes && costRes.total !== null && costRes.total !== undefined ? Number(costRes.total) : null,
+        costComplete: Boolean(costRes?.costComplete),
+        missingFields: costRes?.missingFields || [],
+        truckLabel: costRes?.truck?.plate || null,
+        priceRange: costRes?.costComplete && Number(costRes.recommendedPrice) > 0
+          ? { min: Number(costRes.minPrice), max: Number(costRes.recommendedPrice), recommended: Number(costRes.recommendedPrice), margin: Number(costRes.targetMarginPercent), basis: 'cost' as const }
+          : priceRes?.success
+            ? { min: priceRes.minEstimate, max: priceRes.maxEstimate, recommended: priceRes.recommendedPrice, margin: priceRes.marginPercent, basis: 'tariff' as const }
+            : null,
         agreedPrice,
-        profit,
+        profit: totalCost !== null && agreedPrice > 0 ? agreedPrice - totalCost : null,
       });
       setIsCostRecalculated(true);
       setConfirmedUnprofitable(false);
@@ -1019,8 +1108,10 @@ export default function OrderWizard({
       } = form;
       const costPayload: any = {};
       if (!orderId && costEstimate) {
-        costPayload.estimatedCost = costEstimate.totalCost;
-        costPayload.estimatedProfit = costEstimate.profit;
+        if (costEstimate.totalCost !== null) {
+          costPayload.estimatedCost = costEstimate.totalCost;
+          if (costEstimate.profit !== null) costPayload.estimatedProfit = costEstimate.profit;
+        }
       } else if (orderId && isCostRecalculated && costEstimate) {
         costPayload.estimatedCost = costEstimate.totalCost;
         costPayload.estimatedProfit = costEstimate.profit;
@@ -2095,36 +2186,74 @@ export default function OrderWizard({
                   </button>
                 </div>
 
-                {/* Fuel parameters */}
-                <div className="grid grid-cols-2 gap-3 mb-4 bg-black/5 p-3 rounded-xl">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4 bg-black/5 p-3 rounded-xl">
                   <div>
                     <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
-                      <Fuel className="w-3 h-3 inline mr-1" />{t('cost_consumption', 'Avg Consumption (L/100km)')}
+                      {tc('ce_truck')}
+                    </label>
+                    <ModalSelect
+                      id="estimate-truck"
+                      value={estimateTruckId}
+                      onChange={(v) => { setEstimateTruckId(v); setIsCostRecalculated(false); }}
+                      options={[{ value: '', label: tc('ce_none') }, ...trucks.map((tr: any) => ({ value: tr.id, label: tr.plateNumber || tr.plate || tr.name || tr.id }))]}
+                      placeholder={tc('ce_none')}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
+                      {tc('ce_driver')}
+                    </label>
+                    <ModalSelect
+                      id="estimate-driver"
+                      value={estimateDriverId}
+                      onChange={(v) => { setEstimateDriverId(v); setIsCostRecalculated(false); }}
+                      options={[{ value: '', label: tc('ce_none') }, ...drivers.filter((dr: any) => dr && dr.id).map((dr: any) => ({ value: dr.id, label: ((dr.firstName || dr.user?.firstName || '') + ' ' + (dr.lastName || dr.user?.lastName || '')).trim() || dr.user?.name || dr.name || dr.user?.email || dr.id }))]}
+                      placeholder={tc('ce_none')}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
+                      {tc('ce_distance')}
                     </label>
                     <input
                       type="number"
+                      min="0"
+                      step="1"
+                      value={estimateDistanceKm}
+                      onChange={e => setEstimateDistanceKm(e.target.value)}
+                      placeholder={tc('ce_distance_hint')}
+                      className="input w-full text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
+                      {tc('ce_toll')}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={estimateToll}
+                      onChange={e => setEstimateToll(e.target.value)}
+                      placeholder={tc('ce_toll_hint')}
+                      className="input w-full text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
+                      {tc('ce_margin')}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
                       step="0.5"
-                      min="10"
-                      max="60"
-                      value={fuelConsumption}
-                      onChange={e => setFuelConsumption(parseFloat(e.target.value) || 32)}
+                      value={estimateMargin}
+                      onChange={e => setEstimateMargin(e.target.value)}
+                      placeholder={tc('ce_margin_hint')}
                       className="input w-full text-sm"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
-                      {t('cost_fuel_price', 'Fuel Price (€/L)')}
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.5"
-                      max="5"
-                      value={fuelPrice}
-                      onChange={e => setFuelPrice(parseFloat(e.target.value) || 1.65)}
-                      className="input w-full text-sm"
-                    />
-                  </div>
+                  <p className="sm:col-span-2 text-[11px] text-text-secondary">{tc('ce_tms_note')}</p>
                 </div>
 
                 {!pickup.latitude || !dropoff.latitude ? (
@@ -2137,103 +2266,165 @@ export default function OrderWizard({
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {/* Route summary */}
                     <div className="flex items-center justify-between bg-white/60 dark:bg-card/60 rounded-xl p-3">
                       <div className="flex items-center gap-2">
                         <MapPin className="w-4 h-4 text-primary" />
                         <span className="text-sm font-semibold">{t('cost_route_distance', 'Route')}</span>
                       </div>
                       <div className="text-right">
-                        <span className="font-black text-base text-primary">{costEstimate.distanceKm} km</span>
-                        <span className="text-xs text-text-secondary ml-2">({costEstimate.durationText})</span>
+                        <span className="font-black text-base text-primary">{costEstimate.distanceKm ? `${costEstimate.distanceKm} km` : '—'}</span>
+                        {costEstimate.durationText && <span className="text-xs text-text-secondary ml-2">({costEstimate.durationText})</span>}
                       </div>
                     </div>
 
-                    {/* Cost breakdown */}
                     <div className="bg-white/60 dark:bg-card/60 rounded-xl p-3 space-y-2">
                       <div className="flex justify-between text-sm">
                         <span className="text-text-secondary flex items-center gap-1.5">
                           <Fuel className="w-3.5 h-3.5 text-orange-500" />
                           {t('cost_fuel_cost', 'Fuel Cost')}
                         </span>
-                        <span className="font-semibold">{fmtMoney(costEstimate.fuelCost, form.currency || 'EUR')}</span>
+                        <span className="font-semibold">{costEstimate.fuelCost === null
+                          ? (costEstimate.fuelIncluded ? tc('ce_included') : '—')
+                          : fmtMoney(costEstimate.fuelCost, form.currency || 'EUR')}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-text-secondary flex items-center gap-1.5">
+                          <span className="text-base">🔧</span>
+                          {tc('ce_vehicle')}
+                        </span>
+                        <span className="font-semibold">{costEstimate.vehicleCost === null ? '—' : fmtMoney(costEstimate.vehicleCost, form.currency || 'EUR')}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-text-secondary flex items-center gap-1.5">
+                          <span className="text-base">👤</span>
+                          {t('fc_driver')}
+                        </span>
+                        <span className="font-semibold">{costEstimate.driverCost === null ? '—' : fmtMoney(costEstimate.driverCost, form.currency || 'EUR')}</span>
                       </div>
                       <div className="flex justify-between text-sm">
                         <span className="text-text-secondary flex items-center gap-1.5">
                           <span className="text-base">🛣</span>
                           {t('cost_toll', 'Road Toll')}
                         </span>
-                        <span className={`font-semibold ${costEstimate.tollAvailable === false ? 'text-xs italic text-amber-600' : ''}`}>
+                        <span className={'font-semibold ' + (costEstimate.tollAvailable === false ? 'text-xs italic text-amber-600' : '')}>
                           {costEstimate.tollAvailable === false
                             ? t('toll_unavailable', 'Toll calculation unavailable')
-                            : fmtMoney(costEstimate.tollCost, form.currency || 'EUR')}
+                            : (costEstimate.tollCost === null ? '—' : fmtMoney(costEstimate.tollCost, form.currency || 'EUR'))}
                         </span>
                       </div>
                       <div className="flex justify-between text-sm pt-2 border-t border-border/50 font-bold">
-                        <span className="text-text-primary">{t('cost_total_cost', 'Total Estimated Cost')}</span>
-                        <span className="text-red-500">{fmtMoney(costEstimate.totalCost, form.currency || 'EUR')}</span>
-                      </div>
-                    </div>
-
-                    {/* Profit analysis */}
-                    <div className={`rounded-xl p-4 border-2 ${costEstimate.agreedPrice <= 0 ? 'bg-amber-500/10 border-amber-500/30' : costEstimate.profit >= 0 ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/40'}`}>
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-sm font-semibold text-text-secondary">{t('cost_agreed_price', 'Agreed Price')}</span>
-                        <span className="font-bold">{fmtMoney(costEstimate.agreedPrice, form.currency || 'EUR')}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className={`text-sm font-bold flex items-center gap-1.5 ${costEstimate.agreedPrice <= 0 ? 'text-amber-600' : costEstimate.profit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                          {costEstimate.agreedPrice <= 0 ? <AlertTriangle className="w-4 h-4" /> : costEstimate.profit >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-                          {t('cost_estimated_profit', 'Estimated Profit')}
-                        </span>
-                        <span className={`font-black text-lg ${costEstimate.agreedPrice <= 0 ? 'text-amber-600' : costEstimate.profit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                          {costEstimate.agreedPrice > 0 && costEstimate.profit >= 0 ? '+' : ''}{fmtMoney(costEstimate.profit, form.currency || 'EUR')}
+                        <span className="text-text-primary">{costEstimate.totalCost === null ? tc('ce_partial_total') : t('cost_total_cost', 'Total Estimated Cost')}</span>
+                        <span className={costEstimate.totalCost === null ? 'text-amber-600' : 'text-red-500'}>
+                          {costEstimate.totalCost === null
+                            ? (costEstimate.partialTotal === null ? '—' : fmtMoney(costEstimate.partialTotal, form.currency || 'EUR'))
+                            : fmtMoney(costEstimate.totalCost, form.currency || 'EUR')}
                         </span>
                       </div>
-                      {costEstimate.agreedPrice <= 0 ? (
-                        <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1 font-medium">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          {t('cost_enter_price_prompt', 'Introduceți prețul agreat în Pasul 1 pentru a calcula profitul și marja.')}
+                      {costEstimate.totalCost === null && (
+                        <p className="text-[11px] font-semibold text-amber-600">
+                          {tc('ce_incomplete')}
+                          {costEstimate.missingFields?.length ? ': ' + translateMissing(tm, costEstimate.missingFields) : ''}
                         </p>
-                      ) : costEstimate.profit >= 0 ? (
-                        <p className="text-xs text-green-600 mt-2 flex items-center gap-1 font-semibold">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          {t('cost_profitable', 'This order is profitable. Margin: {{margin}}%', {
-                            margin: (costEstimate.totalCost > 0
-                              ? Math.min(99.9, Math.max(0.1, (costEstimate.profit / costEstimate.agreedPrice) * 100))
-                              : 100
-                            ).toFixed(1)
-                          })}
-                        </p>
-                      ) : null}
-                      {costEstimate.agreedPrice > 0 && costEstimate.profit < 0 && (
-                        <div className="mt-3 bg-red-500/10 border border-red-400/40 rounded-lg p-3">
-                          <p className="text-xs font-bold text-red-600 flex items-center gap-1.5 mb-1">
-                            <AlertTriangle className="w-3.5 h-3.5" />
-                            {t('cost_unprofitable_title', '⚠ Warning: Unprofitable Order!')}
-                          </p>
-                          <p className="text-xs text-red-500">
-                            {t('cost_unprofitable_desc', 'The agreed price is lower than estimated transport costs. You can still proceed, but this order will operate at a loss.')}
-                          </p>
-                          <label className="flex items-center gap-2 mt-3 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={confirmedUnprofitable}
-                              onChange={e => setConfirmedUnprofitable(e.target.checked)}
-                              className="checkbox"
-                            />
-                            <span className="text-xs font-semibold text-red-600">
-                              {t('cost_unprofitable_confirm', 'I understand and accept this unprofitable order')}
-                            </span>
-                          </label>
-                        </div>
                       )}
                     </div>
+
+                    {costEstimate.priceRange && (
+                      <div className="bg-emerald-500/5 border border-emerald-500/25 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700">{tc('ce_client_price')}</span>
+                          <span className="text-[10px] text-text-secondary">{costEstimate.priceRange.basis === 'cost' ? tc('ce_from_cost') : tc('ce_from_tariff')}</span>
+                        </div>
+                        <div className="flex justify-between text-[11px] text-text-secondary">
+                          <span>{tc('ce_margin_applied')}</span>
+                          <span className="font-semibold text-text">{costEstimate.priceRange.margin ?? '—'}{costEstimate.priceRange.margin === null || costEstimate.priceRange.margin === undefined ? '' : '%'}</span>
+                        </div>
+                        {costEstimate.priceRange.basis === 'cost' ? (
+                          <div className="flex justify-between text-sm">
+                            <span className="text-text-secondary">{tc('ce_break_even')}</span>
+                            <span className="font-semibold">{fmtMoney(costEstimate.priceRange.min, 'EUR')}</span>
+                          </div>
+                        ) : (
+                          <div className="flex justify-between text-sm">
+                            <span className="text-text-secondary">{tc('ce_range')}</span>
+                            <span className="font-semibold">
+                              {fmtMoney(costEstimate.priceRange.min, 'EUR')} — {fmtMoney(costEstimate.priceRange.max, 'EUR')}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-emerald-700">{costEstimate.priceRange.recommended ? fmtMoney(costEstimate.priceRange.recommended, 'EUR') : '—'}</span>
+                          {costEstimate.priceRange.recommended > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setForm(prev => ({ ...prev, price: String(costEstimate.priceRange.recommended) }))}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors"
+                            >
+                              {tc('ce_apply_price')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {costEstimate.totalCost !== null && (
+                      <div className={'rounded-xl p-4 border-2 ' + (costEstimate.agreedPrice <= 0 ? 'bg-amber-500/10 border-amber-500/30' : costEstimate.profit >= 0 ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/40')}>
+                        <div className="flex justify-between items-center mb-2">
+                          <span className="text-sm font-semibold text-text-secondary">{t('cost_agreed_price', 'Agreed Price')}</span>
+                          <span className="font-bold">{fmtMoney(costEstimate.agreedPrice, form.currency || 'EUR')}</span>
+                        </div>
+                        {costEstimate.agreedPrice > 0 && costEstimate.profit !== null && (
+                          <div className="flex justify-between items-center">
+                            <span className={'text-sm font-bold flex items-center gap-1.5 ' + (costEstimate.profit >= 0 ? 'text-green-600' : 'text-red-600')}>
+                              {costEstimate.profit >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
+                              {t('cost_estimated_profit', 'Estimated Profit')}
+                            </span>
+                            <span className={'font-black text-lg ' + (costEstimate.profit >= 0 ? 'text-green-600' : 'text-red-600')}>
+                              {costEstimate.profit >= 0 ? '+' : ''}{fmtMoney(costEstimate.profit, form.currency || 'EUR')}
+                            </span>
+                          </div>
+                        )}
+                        {costEstimate.agreedPrice <= 0 ? (
+                          <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1 font-medium">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            {t('cost_enter_price_prompt', 'Introduceți prețul agreat în Pasul 1 pentru a calcula profitul și marja.')}
+                          </p>
+                        ) : costEstimate.profit !== null && costEstimate.profit >= 0 ? (
+                          <p className="text-xs text-green-600 mt-2 flex items-center gap-1 font-semibold">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            {t('cost_profitable', 'This order is profitable. Margin: {{margin}}%', {
+                              margin: Math.min(99.9, Math.max(0.1, (costEstimate.profit / costEstimate.agreedPrice) * 100)).toFixed(1)
+                            })}
+                          </p>
+                        ) : null}
+                        {costEstimate.agreedPrice > 0 && costEstimate.profit !== null && costEstimate.profit < 0 && (
+                          <div className="mt-3 bg-red-500/10 border border-red-400/40 rounded-lg p-3">
+                            <p className="text-xs font-bold text-red-600 flex items-center gap-1.5 mb-1">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              {t('cost_unprofitable_title', '⚠ Warning: Unprofitable Order!')}
+                            </p>
+                            <p className="text-xs text-red-500">
+                              {t('cost_unprofitable_desc', 'The agreed price is lower than estimated transport costs. You can still proceed, but this order will operate at a loss.')}
+                            </p>
+                            <label className="flex items-center gap-2 mt-3 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={confirmedUnprofitable}
+                                onChange={e => setConfirmedUnprofitable(e.target.checked)}
+                                className="checkbox"
+                              />
+                              <span className="text-xs font-semibold text-red-600">
+                                {t('cost_unprofitable_confirm', 'I understand and accept this unprofitable order')}
+                              </span>
+                            </label>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
               )}
-              {/* ============ END COST ESTIMATOR ============ */}
+
             </div>}
         </div>
 

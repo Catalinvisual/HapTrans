@@ -551,23 +551,37 @@ export class AnalyticsService {
     const totalCost = tripFin.cost + operatingExpenses;
     const profit = tripFin.revenue - totalCost;
     const km = tripFin.km;
+    // Gross contribution = revenue − direct trip cost (before overhead).
+    // Operating profit  = gross contribution − period operating expenses.
+    // `profit` above is the operating result and stays for existing consumers
+    // (targets, reports); these two fields remove the ambiguity between the two.
+    const grossContribution = round2(tripFin.profit);
+    const operatingProfit = round2(grossContribution - operatingExpenses);
 
     // ---- Aging (receivables, always "now") ----
     const aging = this.computeAging(invoicesNow.invoices);
 
     // ---- Payables (AP) ----
     const payables = this.computePayables(cur.trips, invoicesNow.invoices, expensesNow, settlements, companyId);
+    const supplierPayables = await this.loadSupplierPayables(companyId);
+    const accountsPayableTotal = round2(payables.total + supplierPayables.total);
 
     // ---- Cash flow ----
     const cashflow = this.computeCashflow(f, period, invoicesNow, payables, settlements, companyId);
 
     // ---- Profitability ----
+    const clientTerms = await this.loadClientTerms();
     const profitability = {
-      customers: this.computeCustomerTable(cur.trips, cur.orders),
+      customers: this.attachReceivables(
+        this.computeCustomerTable(cur.trips, cur.orders),
+        invoicesNow.invoices,
+        clientTerms,
+      ),
       routes: this.computeRoutes(cur.trips),
       vehicles: this.computeFleetTable(cur.trips, await this.loadTruckFleet(f, companyId)),
       carriers: this.computeCarrierTable(cur.trips),
       drivers: this.computeDriverTable(cur.trips),
+      countries: this.computeCountries(cur.trips, cur.orders),
     };
 
     // ---- Trends ----
@@ -599,6 +613,16 @@ export class AnalyticsService {
     const receivableAging = aging;
     const receivablesTrend = this.receivablesTrend(invoicesNow.invoices);
 
+    // ---- Net profit and cash: only from configured, dated data ----
+    // Tax rate and the bank-dated opening balance live in `finance_settings`.
+    // Without them the two KPIs stay unavailable; they are never assumed to be
+    // zero or derived from an unstated tax rate.
+    const financeSettings = await this.loadFinanceSettings(companyId);
+    const cash = await this.loadCashPosition(companyId, financeSettings);
+    const netProfit = financeSettings.taxRatePct === null
+      ? null
+      : round2(operatingProfit > 0 ? operatingProfit * (1 - financeSettings.taxRatePct / 100) : operatingProfit);
+
     return {
       meta: {
         generatedAt: new Date(),
@@ -612,14 +636,29 @@ export class AnalyticsService {
         operatingExpenses,
         totalCost,
         grossProfit: profit,
-        grossMargin: tripFin.revenue > 0 ? round2((profit / tripFin.revenue) * 100) : 0,
+        grossContribution,
+        operatingProfit,
+        operatingMargin: tripFin.revenue > 0 ? round2((operatingProfit / tripFin.revenue) * 100) : 0,
+        grossMargin: tripFin.revenue > 0 ? round2((grossContribution / tripFin.revenue) * 100) : 0,
+        // Cannot be derived from the current ledger: there is no periodised
+        // depreciation/interest, no tax result and no bank feed. Reported as
+        // unavailable rather than invented.
+        ebitda: null,
+        netProfit,
+        cashBalance: cash.available ? cash.balance : null,
+        averageProfitPerTrip: cur.trips.length > 0 ? round2(profit / cur.trips.length) : null,
+        fleetOperatingCost: tripFin.cost,
+        averageCostPerKm: km > 0 ? round2(tripFin.cost / km) : null,
         revenuePerKm: km > 0 ? round2(tripFin.revenue / km) : 0,
         costPerKm: km > 0 ? round2(totalCost / km) : 0,
         profitPerKm: km > 0 ? round2(profit / km) : 0,
         accountsReceivable: aging.totalOutstanding,
         overdueReceivables: aging.overdueAmount,
-        accountsPayable: payables.total,
-        overduePayables: payables.overdue,
+        accountsPayable: accountsPayableTotal,
+        // Only supplier invoices carry contractual due dates; carrier costs and
+        // driver settlements do not, so the overdue figure is theirs alone.
+        overduePayables: supplierPayables.available ? supplierPayables.overdue : null,
+        supplierPayables,
         unbilledRevenue: Math.max(0, tripFin.revenue - invoiced),
         pendingCarrierCosts: payables.carrierCosts,
         invoiced, collected, issuedCount, totalIssued,
@@ -658,6 +697,16 @@ export class AnalyticsService {
       },
       costBreakdown,
       profitability,
+      financeSettings,
+      cashPosition: cash,
+      unavailable: [
+        { key: 'ebitda', reason: 'missing_depreciation_interest' },
+        ...(netProfit === null ? [{ key: 'netProfit', reason: 'missing_tax_rate' }] : []),
+        ...(cash.available ? [] : [{ key: 'cashBalance', reason: 'missing_opening_cash_balance' }]),
+        ...(supplierPayables.available
+          ? []
+          : [{ key: 'overduePayables', reason: 'supplier_invoices_not_initialised' }]),
+      ],
       receivables: {
         totalOutstanding: aging.totalOutstanding,
         overdueAmount: aging.overdueAmount,
@@ -674,6 +723,50 @@ export class AnalyticsService {
       },
       cashflow,
       targets: targets.map(td => ({ id: td.id, key: td.key, label: td.label, section: td.section, value: num(td.value), unit: td.unit })),
+    };
+  }
+
+  private async loadFinanceSettings(companyId?: string | null) {
+    const rows: any[] = await this.dataSource.query(
+      `SELECT "taxRatePct"::float AS "taxRatePct", "openingCashBalance"::float AS "openingCashBalance",
+              to_char("openingCashDate",'YYYY-MM-DD') AS "openingCashDate", currency
+       FROM finance_settings
+       WHERE COALESCE("companyId", '00000000-0000-0000-0000-000000000000'::uuid)
+           = COALESCE($1::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+       LIMIT 1`,
+      [companyId || null],
+    ).catch(() => []);
+    return rows.length
+      ? { ...rows[0], configured: true }
+      : { taxRatePct: null, openingCashBalance: null, openingCashDate: null, currency: 'EUR', configured: false };
+  }
+
+  private async loadCashPosition(companyId: string | null | undefined, settings: any) {
+    if (!settings || settings.openingCashBalance === null || settings.openingCashBalance === undefined || !settings.openingCashDate) {
+      return { available: false, balance: null, missingFields: ['openingCashBalance'] };
+    }
+    const params: any[] = [settings.openingCashDate];
+    const inRows: any[] = await this.dataSource.query(
+      `SELECT COALESCE(SUM(p.amount::float), 0)::float AS total FROM payments p
+       WHERE COALESCE(p.date, p."received_at") >= $1::date${companyId ? ' AND (p."companyId" IS NULL OR p."companyId" = $2)' : ''}`,
+      companyId ? [settings.openingCashDate, companyId] : params,
+    ).catch(() => [{ total: 0 }]);
+    const outRows: any[] = await this.dataSource.query(
+      `SELECT COALESCE(SUM(sp.amount::float), 0)::float AS total
+       FROM supplier_invoice_payments sp LEFT JOIN supplier_invoices si ON si.id = sp."invoiceId"
+       WHERE sp."paidAt" >= $1::date${companyId ? ' AND (si."companyId" IS NULL OR si."companyId" = $2)' : ''}`,
+      companyId ? [settings.openingCashDate, companyId] : params,
+    ).catch(() => [{ total: 0 }]);
+    const inflow = round2(num(inRows[0]?.total));
+    const outflow = round2(num(outRows[0]?.total));
+    return {
+      available: true,
+      currency: settings.currency || 'EUR',
+      opening: settings.openingCashBalance,
+      openingDate: settings.openingCashDate,
+      inflow, outflow,
+      balance: round2(Number(settings.openingCashBalance) + inflow - outflow),
+      source: 'opening balance + client payments - supplier invoice payments',
     };
   }
 
@@ -1299,6 +1392,140 @@ export class AnalyticsService {
       .sort((a: any, b: any) => b.profit - a.profit);
   }
 
+  /** Payment terms and credit limits, used for DSO and credit risk. */
+  /** Supplier invoices + payments → real AP figures with real due dates. */
+  private async loadSupplierPayables(companyId?: string | null) {
+    try {
+      const params: any[] = [];
+      let scope = '';
+      if (companyId) {
+        params.push(companyId);
+        scope = ` AND (si."companyId" IS NULL OR si."companyId" = $1)`;
+      }
+      const rows: any[] = await this.dataSource.query(
+        `SELECT
+           COALESCE(SUM(si."totalAmount"::float), 0)::float AS total,
+           COALESCE(SUM(GREATEST(si."totalAmount"::float - COALESCE(p.paid, 0), 0)), 0)::float AS outstanding,
+           COALESCE(SUM(CASE WHEN si."dueDate" < CURRENT_DATE AND GREATEST(si."totalAmount"::float - COALESCE(p.paid, 0), 0) > 0
+                             THEN GREATEST(si."totalAmount"::float - COALESCE(p.paid, 0), 0) ELSE 0 END), 0)::float AS overdue,
+           COUNT(*)::int AS count
+         FROM supplier_invoices si
+         LEFT JOIN (SELECT "invoiceId", SUM(amount::float) AS paid FROM supplier_invoice_payments GROUP BY 1) p
+           ON p."invoiceId" = si.id
+         WHERE si.status <> 'cancelled'${scope}`,
+        params,
+      );
+      const r = rows[0] || {};
+      return {
+        available: true,
+        total: round2(num(r.total)),
+        outstanding: round2(num(r.outstanding)),
+        overdue: round2(num(r.overdue)),
+        count: num(r.count),
+      };
+    } catch {
+      return { available: false, total: 0, outstanding: 0, overdue: 0, count: 0 };
+    }
+  }
+
+  private async loadClientTerms(): Promise<Record<string, { terms: number; creditLimit: number }>> {
+    try {
+      const rows = await this.dataSource.query(
+        `SELECT c.id, COALESCE(c."paymentTermsDays"::int, 30) AS terms,
+                COALESCE(c."creditLimit"::float, 0) AS credit_limit
+         FROM clients c`,
+      );
+      const map: Record<string, { terms: number; creditLimit: number }> = {};
+      for (const r of rows) map[r.id] = { terms: num(r.terms), creditLimit: num(r.credit_limit) };
+      return map;
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * Adds receivables, average collection days and a credit-risk verdict to the
+   * existing customer profitability rows. Uses the same invoice rows already
+   * loaded for the period, so no figure is computed twice from a different
+   * source.
+   */
+  private attachReceivables(
+    customers: any[],
+    invoices: any[],
+    terms: Record<string, { terms: number; creditLimit: number }>,
+  ) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const byClient: Record<string, any[]> = {};
+    for (const inv of invoices || []) {
+      if (!inv.clientId) continue;
+      if (String(inv.status).toLowerCase() === 'cancelled') continue;
+      (byClient[inv.clientId] ||= []).push(inv);
+    }
+    return (customers || []).map((c: any) => {
+      const list = byClient[c.id] || [];
+      let outstanding = 0, overdue = 0, daysSum = 0, daysCount = 0;
+      for (const inv of list) {
+        const remaining = Math.max(0, num(inv.total) - num(inv.paid));
+        outstanding += remaining;
+        if (inv.due_date && isoDaysBetween(new Date(inv.due_date), today) > 0) overdue += remaining;
+        const pays = (inv.payments || [])
+          .map((p: any) => new Date(p.date).getTime())
+          .filter((t: number) => !isNaN(t))
+          .sort((a: number, b: number) => a - b);
+        if (pays.length && inv.issue_date) {
+          daysSum += Math.max(0, Math.round((pays[0] - new Date(inv.issue_date).getTime()) / 86400000));
+          daysCount += 1;
+        }
+      }
+      const creditLimit = terms[c.id]?.creditLimit || 0;
+      let creditRisk: 'low' | 'medium' | 'high' | 'unknown' = 'unknown';
+      if (num(c.revenue) > 0 || outstanding > 0) {
+        if (overdue > 0 || (creditLimit > 0 && outstanding > creditLimit)) creditRisk = 'high';
+        else if (outstanding > 0) creditRisk = 'medium';
+        else creditRisk = 'low';
+      }
+      return {
+        ...c,
+        dso: daysCount > 0 ? round2(daysSum / daysCount) : null,
+        outstanding: round2(outstanding),
+        overdue: round2(overdue),
+        creditLimit,
+        paymentTermsDays: terms[c.id]?.terms ?? null,
+        creditRisk,
+      };
+    });
+  }
+
+  /** Country profitability, allocating trip cost by order revenue share. */
+  private computeCountries(trips: TripRow[], orders: OrderRow[]) {
+    const tripById: Record<string, TripRow> = {};
+    for (const t of trips) tripById[t.id] = t;
+    const acc: Record<string, { country: string; orders: number; revenue: number; cost: number; trips: Set<string> }> = {};
+    for (const o of orders) {
+      const country = String(o.destination_country || o.origin_country || '').toUpperCase() || 'UNKNOWN';
+      const row = (acc[country] ||= { country, orders: 0, revenue: 0, cost: 0, trips: new Set<string>() });
+      row.orders += 1;
+      row.revenue += num(o.price);
+      const trip = o.tripId ? tripById[o.tripId] : null;
+      if (trip) {
+        row.trips.add(trip.id);
+        const tripRev = tripRevenue(trip) || 1;
+        row.cost += tripDirectCost(trip) * (num(o.price) / tripRev);
+      }
+    }
+    return Object.values(acc)
+      .map(r => ({
+        country: r.country,
+        orders: r.orders,
+        trips: r.trips.size,
+        revenue: round2(r.revenue),
+        allocatedCost: round2(r.cost),
+        profit: round2(r.revenue - r.cost),
+        margin: r.revenue > 0 ? round2(((r.revenue - r.cost) / r.revenue) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+  }
+
   private computeCustomerTable(trips: TripRow[], orders: OrderRow[]) {
     const customers: Record<string, any> = {};
     const ensure = (o: OrderRow) => {
@@ -1681,7 +1908,9 @@ export class AnalyticsService {
     return {
       total,
       carrierCosts: round2(carrierCosts),
-      overdue: 0,
+      // Supplier invoices carry no due date in the current schema, so an
+      // overdue amount cannot be stated. Null, never a misleading €0.
+      overdue: null,
       items: [...Object.values(carrierItems).map(i => ({ ...i, amount: round2(i.amount) })), ...settlementItems].sort((a, b) => b.amount - a.amount),
     };
   }

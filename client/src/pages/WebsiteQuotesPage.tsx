@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { Download, Filter, Eye, ChevronDown, ChevronUp, Truck } from 'lucide-react';
+import { Download, Filter, Eye, ChevronDown, ChevronUp, Truck, Plus, Check } from 'lucide-react';
+import ReportTable from '../components/analytics/ReportTable';
+import { QUOTE_VERSIONS, useCompactT } from '../lib/financeExtraI18n';
 import CustomSelect from '../components/CustomSelect';
 import DateField from '../components/dashboard/DateField';
 import { QuoteReplyForm } from './QuoteReplyForm';
@@ -371,6 +373,10 @@ const WebsiteQuotesPage = () => {
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const qv = useCompactT(QUOTE_VERSIONS);
+  const [versions, setVersions] = useState<Record<string, any[]>>({});
+  const [versionForm, setVersionForm] = useState({ amount: '', currency: 'EUR', validUntil: '', terms: '' });
+  const [versionBusy, setVersionBusy] = useState(false);
   const {
     t,
     i18n
@@ -378,6 +384,65 @@ const WebsiteQuotesPage = () => {
   const navigate = useNavigate();
   const currentLang = i18n.language?.substring(0, 2).toLowerCase() || 'ro';
   const tLocal = (key: string) => translations[currentLang]?.[key] || translations['en'][key] || key;
+  const loadVersions = async (quoteId: string) => {
+    try {
+      const { data } = await api.get(`/quotes/${quoteId}/versions`);
+      setVersions(prev => ({ ...prev, [quoteId]: Array.isArray(data) ? data : [] }));
+    } catch {
+      setVersions(prev => ({ ...prev, [quoteId]: [] }));
+    }
+  };
+
+  const createVersion = async (quote: QuoteRequest) => {
+    setVersionBusy(true);
+    try {
+      await api.post(`/quotes/${quote.id}/versions`, {
+        totalAmount: versionForm.amount === '' ? null : Number(versionForm.amount),
+        currency: versionForm.currency || 'EUR',
+        validUntil: versionForm.validUntil || null,
+        terms: versionForm.terms || null,
+      });
+      toast.success(qv('qv_created'));
+      setVersionForm({ amount: '', currency: 'EUR', validUntil: '', terms: '' });
+      await loadVersions(quote.id);
+    } catch (error) {
+      console.error('Failed to create quote version', error);
+      toast.error(qv('qv_error'));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+
+  const acceptVersion = async (quote: QuoteRequest, version: number) => {
+    setVersionBusy(true);
+    try {
+      await api.post(`/quotes/${quote.id}/versions/${version}/accept`);
+      toast.success(qv('qv_accept_done'));
+      await loadVersions(quote.id);
+      fetchQuotes();
+    } catch (error) {
+      console.error('Failed to accept quote version', error);
+      toast.error(qv('qv_error'));
+    } finally {
+      setVersionBusy(false);
+    }
+  };
+
+  const downloadVersion = async (quote: QuoteRequest, version: number) => {
+    try {
+      const res = await api.get(`/quotes/${quote.id}/versions/${version}/pdf`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `offer-${quote.id.slice(0, 8)}-v${version}.pdf`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Failed to download quote version', error);
+      toast.error(qv('qv_error'));
+    }
+  };
+
   const fetchQuotes = async () => {
     try {
       const {
@@ -394,6 +459,10 @@ const WebsiteQuotesPage = () => {
   useEffect(() => {
     fetchQuotes();
   }, []);
+
+  useEffect(() => {
+    if (expandedQuoteId) loadVersions(expandedQuoteId);
+  }, [expandedQuoteId]);
   const updateStatus = async (id: string, status: string) => {
     try {
       await api.patch(`/quotes/${id}`, {
@@ -620,6 +689,121 @@ const WebsiteQuotesPage = () => {
                               {tLocal('download_file')}
                             </a>
                           </div>}
+
+                        <div className="mt-6 border-t border-border pt-5">
+                          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <h4 className="text-sm font-bold text-text">{qv('qv_title')}</h4>
+                              <p className="mt-0.5 text-[11px] text-text-secondary">{qv('qv_hint')}</p>
+                            </div>
+                          </div>
+
+                          <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                            <label className="text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                              {qv('qv_amount')}
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={versionForm.amount}
+                                onChange={e => setVersionForm({ ...versionForm, amount: e.target.value })}
+                                className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-2 text-sm font-semibold text-text outline-none focus:border-primary"
+                              />
+                            </label>
+                            <label className="text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                              {qv('qv_currency')}
+                              <CustomSelect
+                                value={versionForm.currency}
+                                onChange={val => setVersionForm({ ...versionForm, currency: val })}
+                                options={['EUR', 'RON', 'USD', 'GBP', 'PLN'].map(c => ({ value: c, label: c }))}
+                              />
+                            </label>
+                            <label className="text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                              {qv('qv_valid_until')}
+                              <input
+                                type="date"
+                                value={versionForm.validUntil}
+                                onChange={e => setVersionForm({ ...versionForm, validUntil: e.target.value })}
+                                className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-2 text-sm font-semibold text-text outline-none focus:border-primary"
+                              />
+                            </label>
+                            <label className="text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                              {qv('qv_terms')}
+                              <input
+                                value={versionForm.terms}
+                                onChange={e => setVersionForm({ ...versionForm, terms: e.target.value })}
+                                className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-2 text-sm font-semibold text-text outline-none focus:border-primary"
+                              />
+                            </label>
+                            <div className="flex items-end">
+                              <button
+                                type="button"
+                                onClick={() => createVersion(quote)}
+                                disabled={versionBusy}
+                                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                              >
+                                <Plus className="h-3.5 w-3.5" /> {qv('qv_new')}
+                              </button>
+                            </div>
+                          </div>
+
+                          {(versions[quote.id] || []).length === 0 ? (
+                            <p className="rounded-lg border border-dashed border-border bg-surface/40 px-3 py-3 text-[11px] font-semibold text-text-secondary">
+                              {qv('qv_empty')}
+                            </p>
+                          ) : (
+                            <ReportTable
+                              dense
+                              maxHeight={260}
+                              columns={[
+                                { key: 'version', label: qv('qv_version'), align: 'right', type: 'number' },
+                                { key: 'totalAmount', label: qv('qv_total'), align: 'right', type: 'currency' },
+                                { key: 'currency', label: qv('qv_currency') },
+                                { key: 'validUntil', label: qv('qv_valid_until'), type: 'date' },
+                                {
+                                  key: 'status',
+                                  label: qv('qv_status'),
+                                  render: (v: any) => (
+                                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                      v === 'accepted' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                        : v === 'superseded' ? 'bg-surface text-text-secondary'
+                                          : 'bg-primary/10 text-primary'
+                                    }`}>
+                                      {v === 'accepted' ? qv('qv_accepted_status') : v === 'superseded' ? qv('qv_superseded') : qv('qv_draft')}
+                                    </span>
+                                  ),
+                                },
+                                { key: 'createdByName', label: qv('qv_created_by') },
+                                { key: 'createdAt', label: qv('qv_created_at'), type: 'date' },
+                                {
+                                  key: 'actions',
+                                  label: '',
+                                  render: (_v: any, row: any) => (
+                                    <div className="flex items-center justify-end gap-1">
+                                      {row.status !== 'accepted' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => acceptVersion(quote, row.version)}
+                                          disabled={versionBusy}
+                                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white disabled:opacity-60"
+                                        >
+                                          <Check className="h-3 w-3" /> {qv('qv_accept')}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => downloadVersion(quote, row.version)}
+                                        className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[10px] font-bold text-text-secondary hover:text-primary"
+                                      >
+                                        <Download className="h-3 w-3" /> {qv('qv_pdf')}
+                                      </button>
+                                    </div>
+                                  ),
+                                },
+                              ]}
+                              rows={versions[quote.id] || []}
+                            />
+                          )}
+                        </div>
 
                         <QuoteReplyForm quoteId={quote.id} replies={quote.replies} tLocal={tLocal} onReplyAdded={fetchQuotes} />
                       </div>

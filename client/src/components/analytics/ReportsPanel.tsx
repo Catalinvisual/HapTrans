@@ -12,6 +12,7 @@ import ReportTable from './ReportTable';
 import ReportChartCard, { chartToPngDataUrl } from './ReportChartCard';
 import type { ReportColumn } from './ReportTable';
 import EmptyState from './EmptyState';
+import CustomSelect from '../CustomSelect';
 import { getCompanySettings } from '../../store/settingsStore';
 
 const SECTION_LABELS: Record<string, string> = {
@@ -147,8 +148,10 @@ export default function ReportsPanel({ open, onClose, section }: ReportsPanelPro
     }
   };
 
-  const selectCls = 'w-full text-sm font-semibold bg-surface/60 border border-border rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary/40 text-text';
-  const optCls = 'bg-surface text-text';
+  const filterOptions = (label: string, rows: any[]) => [
+    { value: 'all', label },
+    ...rows.slice(0, 300).map((c: any) => ({ value: c.id, label: c.name }) as { value: string; label: string }),
+  ];
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 md:p-6">
@@ -177,19 +180,10 @@ export default function ReportsPanel({ open, onClose, section }: ReportsPanelPro
               onCustomFrom={setCustomFrom} onCustomTo={setCustomTo}
               granularity={granularity} onGranularity={setGranularity}
             />
-            <div className="flex gap-3 w-full lg:w-auto pb-5 lg:pb-0">
-              <select className={selectCls} value={clientId} onChange={e => setClientId(e.target.value)} title={t('rp_filter_client')}>
-                <option className={optCls} value="all">{t('rp_filter_client')}</option>
-                {clients.slice(0, 200).map(c => <option className={optCls} key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <select className={selectCls} value={truckId} onChange={e => setTruckId(e.target.value)} title={t('rp_filter_truck')}>
-                <option className={optCls} value="all">{t('rp_filter_truck')}</option>
-                {trucks.slice(0, 100).map(c => <option className={optCls} key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <select className={selectCls} value={driverId} onChange={e => setDriverId(e.target.value)} title={t('rp_filter_driver')}>
-                <option className={optCls} value="all">{t('rp_filter_driver')}</option>
-                {drivers.slice(0, 100).map(c => <option className={optCls} key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+            <div className="grid w-full grid-cols-1 gap-3 pb-5 sm:grid-cols-3 lg:w-auto lg:pb-0">
+              <CustomSelect value={clientId} onChange={setClientId} options={filterOptions(t('rp_filter_client'), clients)} title={t('rp_filter_client')} />
+              <CustomSelect value={truckId} onChange={setTruckId} options={filterOptions(t('rp_filter_truck'), trucks)} title={t('rp_filter_truck')} />
+              <CustomSelect value={driverId} onChange={setDriverId} options={filterOptions(t('rp_filter_driver'), drivers)} title={t('rp_filter_driver')} />
             </div>
           </div>
         </div>

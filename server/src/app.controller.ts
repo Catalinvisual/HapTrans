@@ -5,6 +5,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { v2 as cloudinary } from 'cloudinary';
 import { UsersService } from './users/users.service';
 import { RoutingService } from './routing/routing.service';
+import { truckCostProfile } from './finance/cost-model';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -264,13 +265,63 @@ export class AppController {
         console.error('Error calculating real distance in calculate-quote:', err);
       }
 
-      const weight = body.weightKg || 5000;
-      const pallets = body.pallets || 10;
+      const fleetCostPerKm = await this.fleetCostPerKm();
+      return this.computeQuote(settings, dist, body, fleetCostPerKm);
+    } catch {
+      return { success: false };
+    }
+  }
+
+  /**
+   * Price for an already-known distance. The public website and the TMS both
+   * call this pricing engine, so a dispatcher and a client see the same price.
+   */
+  @Post('pricing/quote')
+  @UseGuards(JwtAuthGuard)
+  async quotePrice(@Body() body: any) {
+    const distanceKm = Number(body?.distanceKm);
+    if (!(distanceKm > 0)) {
+      return { success: false, error: 'distanceKm' };
+    }
+    const settings = await this.getTariffSettings();
+    const fleetCostPerKm = await this.fleetCostPerKm();
+    return this.computeQuote(settings, distanceKm, body, fleetCostPerKm);
+  }
+
+  /**
+   * Average configured all-in cost per kilometre of the fleet. The same value
+   * `truckCostProfile` uses in the cost model, so the public tariff can never
+   * quote below the fleet's own cost. `null` when no truck has a configured
+   * rate — then only the tariff applies (never an invented default).
+   */
+  private async fleetCostPerKm(): Promise<number | null> {
+    try {
+      const rows: any[] = await this.em.query('SELECT "costPerKm"::float AS cost_per_km FROM trucks');
+      const rates = rows
+        .map(r => truckCostProfile({ costPerKm: r.cost_per_km }))
+        .filter(p => p.rateSource === 'configured')
+        .map(p => p.ratePerKm);
+      if (!rates.length) return null;
+      return Math.round((rates.reduce((s, r) => s + r, 0) / rates.length) * 100) / 100;
+    } catch {
+      return null;
+    }
+  }
+
+  private computeQuote(settings: any, distanceKm: number, body: any, fleetCostPerKm: number | null = null) {
+    const dist = Number(distanceKm) || 0;
+    const weight = Number(body?.weightKg) || 5000;
+    const pallets = Number(body?.pallets) || 10;
 
       const minPricePerKm = Number(settings.minPricePerKm) || 1.30;
       const minTripPrice = Number(settings.minTripPrice) || 250;
       const fuelSurchargePercent = Number(settings.fuelSurchargePercent) || 8;
-      const profitMarginPercent = Number(settings.profitMarginPercent) || 15;
+      // The TMS may price a specific lane with its own margin; the public website
+      // always uses the configured tariff margin.
+      const requestedMargin = body?.profitMarginPercent;
+      const profitMarginPercent = requestedMargin !== undefined && requestedMargin !== null && Number.isFinite(Number(requestedMargin))
+        ? Math.max(0, Number(requestedMargin))
+        : (Number(settings.profitMarginPercent) || 15);
       const handlingFee = Number(settings.handlingFee) || 50;
       const weightSurchargePercent = Number(settings.weightSurchargePercent) || 8;
       const weightThresholdKg = Number(settings.weightThresholdKg) || 20000;
@@ -333,11 +384,23 @@ export class AppController {
       // Fuel surcharge
       basePrice *= (1 + fuelSurchargePercent / 100);
 
-      // Profit margin
-      const finalPrice = basePrice * (1 + profitMarginPercent / 100);
+      // Profit margin is a margin on the selling price, not a markup on cost:
+      // price = base / (1 - margin). At 20% a 1.000 € base yields 1.250 €, not 1.200 €.
+      const marginRate = Math.min(95, Math.max(0, profitMarginPercent)) / 100;
+      const tariffPrice = marginRate >= 1 ? basePrice : basePrice / (1 - marginRate);
 
-      // Estimate range for website (rounded to nearest 10)
-      const minEstimate = Math.round((finalPrice * 0.92) / 10) * 10;
+      // The fleet's own cost for this distance is a floor: the public calculator
+      // must never quote below what operating the truck costs.
+      const fleetCost = fleetCostPerKm !== null && fleetCostPerKm > 0 && dist > 0
+        ? Math.round(dist * fleetCostPerKm * 100) / 100
+        : null;
+      const costFloorPrice = fleetCost === null ? null : (marginRate >= 1 ? fleetCost : fleetCost / (1 - marginRate));
+      const finalPrice = costFloorPrice === null ? tariffPrice : Math.max(tariffPrice, costFloorPrice);
+      const baseForBreakEven = fleetCost === null ? basePrice : Math.max(basePrice, fleetCost);
+
+      // Estimate range for website (rounded to nearest 10). The minimum never
+      // goes below the break-even reference.
+      const minEstimate = Math.max(Math.round(baseForBreakEven / 10) * 10, Math.round((finalPrice * 0.92) / 10) * 10);
       const maxEstimate = Math.round((finalPrice * 1.08) / 10) * 10;
 
       return {
@@ -345,6 +408,12 @@ export class AppController {
         recommendedPrice: Math.round(finalPrice),
         minEstimate,
         maxEstimate,
+        marginPercent: profitMarginPercent,
+        pricingBasis: costFloorPrice !== null && costFloorPrice > tariffPrice ? 'cost_floor' : 'tariff',
+        tariffPrice: Math.round(tariffPrice),
+        costFloorPrice: costFloorPrice === null ? null : Math.round(costFloorPrice),
+        breakEvenPrice: Math.round(baseForBreakEven),
+        estimatedProfit: Math.round(finalPrice - baseForBreakEven),
         currency: 'EUR',
         calculationDetails: {
           distanceKm: dist,
@@ -361,8 +430,6 @@ export class AppController {
           holiday: holidayCost
         }
       };
-    } catch {
-      return { success: false };
-    }
+
   }
 }

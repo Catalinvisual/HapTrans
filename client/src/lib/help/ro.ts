@@ -749,6 +749,59 @@ export const ro: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Motorul de costuri și prețul din cost',
+      summary: 'Un singur calcul pentru cost, marjă, preț și alocarea costurilor pe mai multe comenzi.',
+      blocks: [
+        { kind: 'p', text: 'Comenzile, calculatorul rapid, wizard-ul și Financiar folosesc același motor de costuri: costul intern vine din modelul TMS (camion, șofer, taxe rutiere), iar prețul se derivă din el. Frontendul nu mai calculează prețuri pe cont propriu.' },
+        { kind: 'h', text: 'Marjă, nu adaos' },
+        { kind: 'p', text: 'Marja se aplică pe prețul de vânzare: preț = cost / (1 − marjă). La un cost de 1.000 € și marjă 20% prețul este 1.250 €, nu 1.200 €. Aceeași formulă este folosită de site și de TMS.' },
+        {
+          kind: 'table',
+          head: ['Rezultat', 'Regulă'],
+          rows: [
+            ['Cost intern', 'Camion (fix + variabil) + șofer + taxe rutiere; câmpurile lipsă rămân lipsă, nu 0.'],
+            ['Prag de rentabilitate', 'Costul intern total; sub el comanda este pe pierdere.'],
+            ['Preț recomandat', 'Cost intern / (1 − marjă).'],
+            ['Preț din tarife', 'Folosit doar când costul intern este incomplet; este etichetat explicit.'],
+            ['Cost floor public', 'Site-ul nu coboară sub costul mediu al flotei (€/km configurat pe camioane).'],
+          ],
+        },
+        { kind: 'h', text: 'Cum îl folosești' },
+        {
+          kind: 'steps',
+          items: [
+            'Alege camionul și șoferul pentru cost, nu doar pentru rută.',
+            'Completează distanța; dacă rutarea nu întoarce taxe, introdu taxele manual.',
+            'Setează marja dorită — este preluată din tarife, dar o poți schimba per calcul.',
+            'Citește baza de calcul: „Preț din cost intern + marjă” sau „Preț din tarife (cost incomplet)”.',
+            'Aplică prețul în comandă sau creează comanda cu datele calculului.',
+          ],
+        },
+        { kind: 'h', text: 'Alocare multi-comandă' },
+        { kind: 'p', text: 'Când o cursă are mai multe comenzi, costul cursei se împarte după o bază configurabilă: km, greutate, paleți, volum, ldm, timp, venit sau cotă manuală. Fiecare comandă primește suma alocată, baza și valoarea bazei; restul rămâne vizibil ca nealocat, iar comenzile fără valoare pe baza aleasă sunt marcate, nu costate cu 0.' },
+        {
+          kind: 'list',
+          items: [
+            'Baza se alege în Financiar → Profitabilitate → comenzi.',
+            'Suma alocată + suma nealocată = costul original al cursei.',
+            'O cheltuială nu se alocă de două ori; alocările sunt calculate pe server.',
+          ],
+        },
+        { kind: 'h', text: 'Costul șoferului' },
+        { kind: 'p', text: 'Dacă șoferul nu are plată configurată, sistemul folosește regula de cost valabilă la data calculului (brut, contribuții, pensie, concediu, diurnă) din Financiar → Costuri șoferi. Costul lunar se alocă pe zile de cursă, iar formula este afișată.' },
+        { kind: 'h', text: 'Ce lipsește încă' },
+        {
+          kind: 'list',
+          items: [
+            'Baza „timp” nu are ore per comandă în date, deci rămâne marcată lipsă.',
+            'Prețul public din cost depinde de costul/km configurat pe camioane; fără el rămâne tariful.',
+            'EBITDA, profit net, P&L și unele rapoarte (TVA, închidere perioadă) nu sunt încă implementate.',
+          ],
+        },
+        { kind: 'warn', text: 'Nu completa valorile lipsă cu 0 ca să „iasă” calculul: 0 înseamnă cost real zero. Configurează camionul, șoferul și taxele, altfel prețul rămâne pe tarife și este etichetat ca atare.' },
+      ],
+    },
     clients: {
       title: 'Clienți și tarife',
       summary: 'Ține fișa comercială, datele de contact și accesul la portal într-un singur loc.',

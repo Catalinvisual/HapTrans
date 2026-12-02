@@ -70,6 +70,40 @@ export class Trailer {
   @Column({ type: 'enum', enum: TrailerStatus, default: TrailerStatus.ACTIVE })
   status: TrailerStatus;
 
+  // --- Cost profile (managerial, dated inputs) ----------------------------
+  @Column({ nullable: true, type: 'decimal', precision: 12, scale: 2 })
+  purchasePrice: number | null;
+
+  @Column({ nullable: true, type: 'date' })
+  purchaseDate: Date | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 12, scale: 2 })
+  residualValue: number | null;
+
+  @Column({ nullable: true, type: 'int' })
+  depreciationMonths: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  leasingMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  insuranceMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  apkCostAnnual: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 3 })
+  tireCostPerKm: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 3 })
+  maintenanceCostPerKm: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  parkingMonthly: number | null;
+
+  @Column({ nullable: true, type: 'decimal', precision: 10, scale: 2 })
+  fridgeCostPerDay: number | null;
+
   @Column({ type: 'date', nullable: true })
   apkExpiry: Date;
 

@@ -54,12 +54,22 @@ export default function ExpensesPage() {
     resourceType: '',
     cloudinaryType: '',
     format: '',
-    originalFilename: ''
+    originalFilename: '',
+    truckId: '',
+    tripId: '',
+    supplierName: '',
+    vatAmount: ''
   });
   const [aiLoading, setAiLoading] = useState(false);
   const [aiSuccess, setAiSuccess] = useState(false);
+  // Attribution lists: an expense belongs to a truck and/or a trip, so the
+  // cost reaches the right vehicle instead of staying company-wide.
+  const [trucks, setTrucks] = useState<any[]>([]);
+  const [trips, setTrips] = useState<any[]>([]);
   useEffect(() => {
     load();
+    api.get('/trucks').then(r => setTrucks(r.data || [])).catch(() => setTrucks([]));
+    api.get('/trips').then(r => setTrips(r.data || [])).catch(() => setTrips([]));
   }, []);
   const load = async () => {
     try {
@@ -84,7 +94,11 @@ export default function ExpensesPage() {
       resourceType: '',
       cloudinaryType: '',
       format: '',
-      originalFilename: ''
+      originalFilename: '',
+      truckId: '',
+      tripId: '',
+      supplierName: '',
+      vatAmount: ''
     });
     setEditId(null);
     setShowForm(false);
@@ -146,7 +160,11 @@ export default function ExpensesPage() {
     try {
       const data = {
         ...form,
-        amount: Number(form.amount) || 0
+        amount: Number(form.amount) || 0,
+        vatAmount: form.vatAmount === '' ? null : Number(form.vatAmount),
+        truckId: form.truckId || null,
+        tripId: form.tripId || null,
+        supplierName: form.supplierName || null
       };
       if (editId) {
         await api.patch(`/expenses/${editId}`, data);
@@ -184,7 +202,11 @@ export default function ExpensesPage() {
       category: exp.category,
       description: exp.description || '',
       date: exp.date?.slice(0, 10) || '',
-      receiptUrl: exp.receiptUrl || ''
+      receiptUrl: exp.receiptUrl || '',
+      truckId: exp.truckId || '',
+      tripId: exp.tripId || '',
+      supplierName: exp.supplierName || '',
+      vatAmount: exp.vatAmount ?? ''
     });
     setEditId(exp.id);
     setShowForm(true);
@@ -194,6 +216,18 @@ export default function ExpensesPage() {
     return cat ? t(cat.labelKey) : val;
   };
   const currentTableItems = expenses.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  // Attribution labels: the expense stores the id, the list shows the plate or
+  // trip number the user recognises.
+  const truckLabel = (id: string | null | undefined) => {
+    if (!id) return '—';
+    const truck = trucks.find((tr: any) => tr.id === id);
+    return truck?.plateNumber || truck?.plate_number || truck?.name || id.slice(0, 8);
+  };
+  const tripLabel = (id: string | null | undefined) => {
+    if (!id) return '—';
+    const trip = trips.find((tr: any) => tr.id === id);
+    return trip?.tripNumber || trip?.number || trip?.referenceNumber || id.slice(0, 8);
+  };
   useShortcuts({
     'shift+n': () => {
       if (!showForm) {
@@ -310,6 +344,33 @@ export default function ExpensesPage() {
           })} placeholder="e.g. Fuel, Accounting services etc..." required />
             </div>
 
+            <div>
+              <label className="label font-semibold text-xs">{t('expenseTruck', 'Camion')}</label>
+              <CustomSelect value={form.truckId || ''} onChange={val => setForm({ ...form, truckId: val })} options={[
+                { value: '', label: '—' },
+                ...trucks.map((tr: any) => ({ value: tr.id, label: tr.plateNumber || tr.plate_number || tr.name || tr.id.slice(0, 8) })),
+              ]} />
+            </div>
+
+            <div>
+              <label className="label font-semibold text-xs">{t('expenseTrip', 'Cursă')}</label>
+              <CustomSelect value={form.tripId || ''} onChange={val => setForm({ ...form, tripId: val })} options={[
+                { value: '', label: '—' },
+                ...trips.map((tr: any) => ({ value: tr.id, label: tr.tripNumber || tr.number || tr.id.slice(0, 8) })),
+              ]} />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label font-semibold text-xs">{t('expenseSupplier', 'Furnizor')}</label>
+                <input type="text" className="input" value={form.supplierName || ''} onChange={e => setForm({ ...form, supplierName: e.target.value })} />
+              </div>
+              <div>
+                <label className="label font-semibold text-xs">{t('expenseVat', 'TVA')}</label>
+                <input type="number" step="0.01" className="input" value={form.vatAmount ?? ''} onChange={e => setForm({ ...form, vatAmount: e.target.value })} />
+              </div>
+            </div>
+
             {form.receiptUrl && <div className="lg:col-span-3 flex items-center gap-2 text-sm text-primary">
                 <ImageIcon className="w-4 h-4" />
                 <a href={form.receiptUrl} target="_blank" rel="noreferrer" className="hover:underline">{t('viewAttached')}</a>
@@ -343,15 +404,19 @@ export default function ExpensesPage() {
                 <th className="table-header">{t('expenseDate')}</th>
                 <th className="table-header">{t('expenseCategory')}</th>
                 <th className="table-header">{t('expenseDescription')}</th>
+                <th className="table-header">{t('expenseTruck', 'Camion')}</th>
+                <th className="table-header">{t('expenseTrip', 'Cursă')}</th>
+                <th className="table-header">{t('expenseSupplier', 'Furnizor')}</th>
+                <th className="table-header">{t('expenseVat', 'TVA')}</th>
                 <th className="table-header">{t('expenseAmount')}</th>
                 <th className="table-header">{t('expenseDocument')}</th>
                 <th className="table-header sticky right-0 z-20 bg-surface sticky-actions-cell border-l border-border">{t('expenseActions')}</th>
               </tr>
             </thead>
             <tbody>
-              {loading ? <tr><td colSpan={6} className="table-cell text-center py-10 text-text-secondary">
+              {loading ? <tr><td colSpan={10} className="table-cell text-center py-10 text-text-secondary">
                   <Loader2 className="w-6 h-6 animate-spin mx-auto" />
-                </td></tr> : expenses.length === 0 ? <tr><td colSpan={6} className="table-cell text-center py-10 text-text-secondary">{t('noExpenses')}</td></tr> : currentTableItems.map((exp: any, idx: number) => <tr key={exp.id} className={`hover:bg-surface/60 transition-colors border-b border-border/50 last:border-0 cursor-pointer ${selectedRowIndex === idx ? 'bg-primary/5 ring-1 ring-inset ring-primary' : ''}`} onClick={e => {
+                </td></tr> : expenses.length === 0 ? <tr><td colSpan={10} className="table-cell text-center py-10 text-text-secondary">{t('noExpenses')}</td></tr> : currentTableItems.map((exp: any, idx: number) => <tr key={exp.id} className={`hover:bg-surface/60 transition-colors border-b border-border/50 last:border-0 cursor-pointer ${selectedRowIndex === idx ? 'bg-primary/5 ring-1 ring-inset ring-primary' : ''}`} onClick={e => {
               if ((e.target as HTMLElement).closest('button, select, input, a, .interactive-click')) return;
               handleEdit(exp);
             }}>
@@ -362,6 +427,12 @@ export default function ExpensesPage() {
                     <span className="badge badge-gray text-xs uppercase font-bold">{getCategoryLabel(exp.category)}</span>
                   </td>
                   <td className="table-cell font-medium text-text">{exp.description}</td>
+                  <td className="table-cell text-xs font-semibold text-text-secondary whitespace-nowrap">{truckLabel(exp.truckId)}</td>
+                  <td className="table-cell text-xs font-semibold text-text-secondary whitespace-nowrap">{tripLabel(exp.tripId)}</td>
+                  <td className="table-cell text-xs font-semibold text-text-secondary">{exp.supplierName || '—'}</td>
+                  <td className="table-cell text-xs font-semibold text-text-secondary whitespace-nowrap">
+                    {exp.vatAmount == null ? '—' : `${Number(exp.vatAmount).toFixed(2)} ${exp.currency || ''}`}
+                  </td>
                   <td className="table-cell font-bold text-error">
                     -{Number(exp.amount).toFixed(2)} {exp.currency}
                   </td>
@@ -372,18 +443,7 @@ export default function ExpensesPage() {
                   </td>
                   <td className="table-cell sticky right-0 z-10 bg-card sticky-actions-cell border-l border-border">
                     <div className="flex items-center gap-1">
-                      <button onClick={() => {
-                    setForm({
-                      amount: exp.amount.toString(),
-                      currency: exp.currency,
-                      category: exp.category,
-                      description: exp.description || '',
-                      date: exp.date?.slice(0, 10) || '',
-                      receiptUrl: exp.receiptUrl || ''
-                    });
-                    setEditId(exp.id);
-                    setShowForm(true);
-                  }} className="p-1.5 text-text-secondary hover:text-primary rounded-lg hover:bg-primary-light transition-all">
+                      <button onClick={() => handleEdit(exp)} className="p-1.5 text-text-secondary hover:text-primary rounded-lg hover:bg-primary-light transition-all">
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button onClick={() => handleDelete(exp.id)} className="p-1.5 text-text-secondary hover:text-error rounded-lg hover:bg-red-50 transition-all">

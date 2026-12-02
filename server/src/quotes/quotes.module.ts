@@ -50,6 +50,7 @@ import { QuoteReply } from './quote-reply.entity';
 import { TripsModule } from '../trips/trips.module';
 import { ClientsModule } from '../clients/clients.module';
 import { OrdersModule } from '../orders/orders.module';
+import { InvoicesModule } from '../invoices/invoices.module';
 
 @Module({
   imports: [
@@ -58,6 +59,7 @@ import { OrdersModule } from '../orders/orders.module';
     TripsModule,
     ClientsModule,
     OrdersModule,
+    InvoicesModule,
     MulterModule.register({
       storage: storage,
     }),

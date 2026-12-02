@@ -29,6 +29,12 @@ import { emissionsMoreResources } from './emissionsI18nMore';
 import { emissionsReportResources } from './emissionsI18nReports';
 import { emissionsSettingsResources } from './emissionsI18nSettings';
 import { emissionsExtraResources } from './emissionsI18nExtra';
+import { financeResources } from './financeI18n';
+import { truckCostResources } from './truckCostI18n';
+import { payablesResources } from './payablesI18n';
+import { financeReasonsResources } from './financeReasonsI18n';
+import { orderProfitResources } from './orderProfitI18n';
+import { opsResources } from './opsI18n';
 
 const resources = {
   ro: { translation: {
@@ -12164,6 +12170,38 @@ for (const lng of Object.keys(agendaResources)) {
     (resources as any)[lng].translation,
     (agendaResources as any)[lng].translation,
   );
+}
+
+// Financial control centre (cost model v2.1 tabs, panels, reconciliation and
+// forecast), in all seven locales.
+for (const lng of Object.keys(financeResources)) {
+  if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
+  Object.assign((resources as any)[lng].translation, (financeResources as any)[lng].translation);
+}
+
+for (const lng of Object.keys(truckCostResources)) {
+  if (!(resources as any)[lng]) continue;
+  Object.assign((resources as any)[lng].translation, (truckCostResources as any)[lng].translation);
+}
+
+for (const lng of Object.keys(payablesResources)) {
+  if (!(resources as any)[lng]) continue;
+  Object.assign((resources as any)[lng].translation, (payablesResources as any)[lng].translation);
+}
+
+for (const lng of Object.keys(financeReasonsResources)) {
+  if (!(resources as any)[lng]) continue;
+  Object.assign((resources as any)[lng].translation, (financeReasonsResources as any)[lng].translation);
+}
+
+for (const lng of Object.keys(opsResources)) {
+  if (!(resources as any)[lng]) continue;
+  Object.assign((resources as any)[lng].translation, (opsResources as any)[lng].translation);
+}
+
+for (const lng of Object.keys(orderProfitResources)) {
+  if (!(resources as any)[lng]) continue;
+  Object.assign((resources as any)[lng].translation, (orderProfitResources as any)[lng].translation);
 }
 
 // CO2 & Environmental Management, in all seven locales.

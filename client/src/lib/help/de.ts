@@ -749,6 +749,59 @@ export const de: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Kostenmodell und Preis aus Kosten',
+      summary: 'Eine Berechnung für Kosten, Marge, Preis und Kostenverteilung auf mehrere Aufträge.',
+      blocks: [
+        { kind: 'p', text: 'Aufträge, der Schnellrechner, der Wizard und Finanzen nutzen dasselbe Kostenmodell: Die internen Kosten kommen aus dem TMS-Modell (Lkw, Fahrer, Maut), der Preis wird daraus abgeleitet. Das Frontend berechnet keine verbindlichen Preise mehr selbst.' },
+        { kind: 'h', text: 'Marge, kein Aufschlag' },
+        { kind: 'p', text: 'Die Marge bezieht sich auf den Verkaufspreis: Preis = Kosten / (1 − Marge). Bei 1.000 € Kosten und 20% Marge ergibt das 1.250 €, nicht 1.200 €. Website und TMS verwenden dieselbe Formel.' },
+        {
+          kind: 'table',
+          head: ['Ergebnis', 'Regel'],
+          rows: [
+            ['Interne Kosten', 'Lkw (fix + variabel) + Fahrer + Maut; fehlende Felder bleiben fehlend, nie 0.'],
+            ['Break-even', 'Gesamte interne Kosten; darunter fährt der Auftrag Verlust.'],
+            ['Empfohlener Preis', 'Interne Kosten / (1 − Marge).'],
+            ['Tarifpreis', 'Nur wenn die internen Kosten unvollständig sind; ausdrücklich gekennzeichnet.'],
+            ['Öffentliche Kostenuntergrenze', 'Die Website geht nie unter die durchschnittlichen Flottenkosten (€/km auf den Lkw).'],
+          ],
+        },
+        { kind: 'h', text: 'So verwendest du es' },
+        {
+          kind: 'steps',
+          items: [
+            'Lkw und Fahrer für die Kosten wählen, nicht nur für die Route.',
+            'Entfernung eintragen; liefert das Routing keine Maut, die Maut manuell eingeben.',
+            'Gewünschte Marge setzen — aus den Tarifen vorbelegt, pro Berechnung änderbar.',
+            'Rechenbasis lesen: „Preis aus internen Kosten + Marge“ oder „Preis aus Tarifen (Kosten unvollständig)“.',
+            'Preis im Auftrag anwenden oder den Auftrag mit den Berechnungsdaten anlegen.',
+          ],
+        },
+        { kind: 'h', text: 'Verteilung auf mehrere Aufträge' },
+        { kind: 'p', text: 'Bei mehreren Aufträgen auf einer Tour werden die Tourkosten nach einer einstellbaren Basis verteilt: km, Gewicht, Paletten, Volumen, ldm, Zeit, Umsatz oder manueller Anteil. Jeder Auftrag erhält seinen Anteil, die Basis und den Basiswert; nicht Verteilbares bleibt als nicht zugeordnet sichtbar, und Aufträge ohne Wert auf der gewählten Basis werden markiert, nicht mit 0 bepreist.' },
+        {
+          kind: 'list',
+          items: [
+            'Die Basis wählst du unter Finanzen → Profitabilität → Aufträge.',
+            'Zugeordnet + nicht zugeordnet = ursprüngliche Tourkosten.',
+            'Kosten werden nie doppelt zugeordnet; gerechnet wird auf dem Server.',
+          ],
+        },
+        { kind: 'h', text: 'Fahrerkosten' },
+        { kind: 'p', text: 'Hat ein Fahrer keine Vergütung hinterlegt, nutzt das System die am Berechnungsdatum gültige Kostenregel (Brutto, Abgaben, Pension, Urlaubsgeld, Diäten) aus Finanzen → Fahrerkosten. Die Monatskosten werden nach Tourtagen verteilt, die Formel wird angezeigt.' },
+        { kind: 'h', text: 'Was noch fehlt' },
+        {
+          kind: 'list',
+          items: [
+            'Die Basis „Zeit“ hat keine Stunden pro Auftrag in den Daten und bleibt daher als fehlend markiert.',
+            'Der öffentliche Preis aus Kosten hängt von den €/km der Lkw ab; ohne diesen Wert gilt der Tarif.',
+            'EBITDA, Nettogewinn, P&L und einige Berichte (USt, Periodenabschluss) sind noch nicht umgesetzt.',
+          ],
+        },
+        { kind: 'warn', text: 'Fehlende Werte nicht mit 0 füllen, damit die Rechnung „aufgeht“: 0 bedeutet echte Nullkosten. Lkw, Fahrer und Maut konfigurieren, sonst bleibt der Preis auf Tarif und wird so gekennzeichnet.' },
+      ],
+    },
     clients: {
       title: 'Kunden und Tarife',
       summary: 'Kaufmännische Akte, Kontaktdaten und Portalzugang an einem Ort.',

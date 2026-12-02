@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import api from '../lib/api';
 import { preferredPostalCode } from '../lib/address';
 import { MapPin, Loader2 } from 'lucide-react';
@@ -47,7 +48,11 @@ export default function AddressAutocomplete({
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  // The list is rendered in a portal with fixed coordinates: modals scroll
+  // their content, and an absolutely positioned list would be clipped there.
+  const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
 
   useEffect(() => {
     setQuery(value || '');
@@ -62,6 +67,23 @@ export default function AddressAutocomplete({
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const update = () => {
+      const el = inputRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setAnchor({ left: r.left, top: r.bottom + 4, width: r.width });
+    };
+    update();
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [isOpen, suggestions.length]);
 
   const fetchSuggestions = async (text: string) => {
     if (!text || text.length < 3) {
@@ -139,6 +161,7 @@ export default function AddressAutocomplete({
   return (
     <div className="relative" ref={wrapperRef}>
       <input
+        ref={inputRef}
         type="text"
         className={className || 'input w-full'}
         placeholder={placeholder}
@@ -157,10 +180,11 @@ export default function AddressAutocomplete({
         </div>
       )}
 
-      {isOpen && suggestions.length > 0 && (
+      {isOpen && suggestions.length > 0 && anchor && typeof document !== 'undefined' && createPortal((
         <div
-          className="absolute z-[200] w-full mt-1 bg-card border border-border rounded-xl shadow-2xl overflow-hidden"
-          style={{ animation: 'fadeUp 0.15s ease-out' }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-[100001] bg-card border border-border rounded-xl shadow-2xl overflow-hidden"
+          style={{ left: anchor.left, top: anchor.top, width: anchor.width, animation: 'fadeUp 0.15s ease-out' }}
         >
           {suggestions.map((s, idx) => (
             <div
@@ -180,7 +204,7 @@ export default function AddressAutocomplete({
             }
           `}</style>
         </div>
-      )}
+      ), document.body)}
     </div>
   );
 }

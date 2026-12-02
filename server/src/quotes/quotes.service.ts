@@ -237,4 +237,101 @@ export class QuotesService {
 
     return order;
   }
+
+  // ------------------------------------------------------------- versions
+  async listVersions(id: string) {
+    return this.dataSource.query(
+      `SELECT id, version, "totalAmount"::float AS "totalAmount", currency, "validUntil",
+              status, "createdByName", "createdAt", snapshot
+       FROM quote_versions WHERE "quoteRequestId" = $1 ORDER BY version DESC`,
+      [id],
+    );
+  }
+
+  /**
+   * Freezes the current calculation of a quote as a numbered version. The
+   * snapshot keeps the prices, surcharges, distance and terms that were valid
+   * when it was sent, so later edits cannot rewrite history.
+   */
+  async createVersion(id: string, body: any, user?: any) {
+    const quote = await this.repo.findOne({ where: { id } });
+    if (!quote) throw new NotFoundException('Quote not found');
+    const [{ max }] = await this.dataSource.query(
+      `SELECT COALESCE(MAX(version), 0)::int AS max FROM quote_versions WHERE "quoteRequestId" = $1`, [id],
+    );
+    const version = Number(max) + 1;
+    const totalAmount = body?.totalAmount !== undefined && body?.totalAmount !== null && body?.totalAmount !== ''
+      ? Number(body.totalAmount)
+      : (quote.estimatedPrice ? Number(quote.estimatedPrice) : null);
+    const snapshot = {
+      quote: { ...quote },
+      breakdown: body?.breakdown ?? null,
+      pricing: body?.pricing ?? null,
+      distanceKm: quote.distanceKm ?? null,
+      totalAmount,
+      currency: body?.currency || 'EUR',
+      terms: body?.terms ?? null,
+    };
+    const rows = await this.dataSource.query(
+      `INSERT INTO quote_versions
+         ("quoteRequestId", version, "totalAmount", currency, "validUntil", snapshot, status, "createdBy", "createdByName")
+       VALUES ($1,$2,$3,$4,$5::date,$6::jsonb,'draft',$7,$8) RETURNING *`,
+      [id, version, totalAmount, String(body?.currency || 'EUR').toUpperCase(), body?.validUntil || null,
+        JSON.stringify(snapshot), user?.id || null, user?.name || user?.email || null],
+    );
+    return rows[0];
+  }
+
+  async acceptVersion(id: string, version: number, user?: any) {
+    const rows = await this.dataSource.query(
+      `UPDATE quote_versions SET status = 'accepted'
+       WHERE "quoteRequestId" = $1 AND version = $2 RETURNING *`, [id, version],
+    );
+    if (!rows.length) throw new NotFoundException('Quote version not found');
+    await this.dataSource.query(
+      `UPDATE quote_versions SET status = 'superseded'
+       WHERE "quoteRequestId" = $1 AND version <> $2 AND status = 'accepted'`, [id, version],
+    );
+    await this.repo.update(id, { status: 'accepted' as any });
+    return { ...rows[0], acceptedBy: user?.name || user?.email || null };
+  }
+
+  /** Printable quote for one frozen version (HTML → PDF through PdfService). */
+  async versionHtml(id: string, version: number): Promise<string> {
+    const rows = await this.dataSource.query(
+      `SELECT v.*, q."companyName", q."contactPerson", q.email, q.phone, q."loadingLocation",
+              q."unloadingLocation", q."loadingDate", q."unloadingDate", q."cargoType", q."distanceKm"
+       FROM quote_versions v JOIN quote_requests q ON q.id = v."quoteRequestId"
+       WHERE v."quoteRequestId" = $1 AND v.version = $2`, [id, version],
+    );
+    if (!rows.length) throw new NotFoundException('Quote version not found');
+    const r = rows[0];
+    const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+    const snap = r.snapshot || {};
+    const breakdown: any[] = Array.isArray(snap.breakdown) ? snap.breakdown : [];
+    const total = r.totalAmount === null ? null : Number(r.totalAmount);
+    const money = (v: any) => (v === null || v === undefined ? '—' : `${Number(v).toFixed(2)} ${esc(r.currency)}`);
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+      body{font-family:Arial,Helvetica,sans-serif;color:#14213d;padding:32px;font-size:12px}
+      .brand{color:#ff5a00;font-size:22px;font-weight:800;letter-spacing:1px}
+      h1{font-size:18px;margin:18px 0 4px} table{width:100%;border-collapse:collapse;margin-top:14px}
+      th{background:#14213d;color:#fff;text-align:left;padding:8px} td{padding:8px;border-bottom:1px solid #e6e9f0}
+      .total{font-size:16px;font-weight:700;color:#ff5a00;text-align:right;padding-top:12px}
+      .muted{color:#5b647a} .box{border:1px solid #e6e9f0;border-radius:8px;padding:12px;margin-top:14px}
+    </style></head><body>
+      <div class="brand">HapCargo</div>
+      <h1>Offer #${esc(r.version)} — ${esc(r.companyName)}</h1>
+      <div class="muted">Issued ${esc(String(r.createdAt).slice(0, 10))}${r.validUntil ? ` · valid until ${esc(String(r.validUntil).slice(0, 10))}` : ''}</div>
+      <div class="box">
+        <div><b>${esc(r.loadingLocation)}</b> → <b>${esc(r.unloadingLocation)}</b></div>
+        <div class="muted">Loading: ${esc(r.loadingDate)} · Unloading: ${esc(r.unloadingDate)} · Cargo: ${esc(r.cargoType)} · Distance: ${esc(r.distanceKm || snap.distanceKm || '—')} km</div>
+      </div>
+      ${breakdown.length ? `<table><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>
+        ${breakdown.map((b: any) => `<tr><td>${esc(b.label || b.name)}</td><td>${money(b.amount)}</td></tr>`).join('')}
+      </tbody></table>` : ''}
+      <div class="total">Total: ${money(total)}</div>
+      ${snap.terms ? `<div class="box muted">${esc(snap.terms)}</div>` : ''}
+      <div class="muted" style="margin-top:18px">Contact: ${esc(r.contactPerson)} · ${esc(r.email)} · ${esc(r.phone)}</div>
+    </body></html>`;
+  }
 }

@@ -749,6 +749,59 @@ export const fr: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Moteur de coûts et prix à partir du coût',
+      summary: 'Un seul calcul pour le coût, la marge, le prix et la répartition des coûts sur plusieurs commandes.',
+      blocks: [
+        { kind: 'p', text: 'Les commandes, le calculateur rapide, l’assistant et Finance utilisent le même moteur de coûts : le coût interne provient du modèle TMS (camion, chauffeur, péages) et le prix en est dérivé. Le frontend ne calcule plus de prix faisant autorité.' },
+        { kind: 'h', text: 'Marge, pas majoration' },
+        { kind: 'p', text: 'La marge s’applique au prix de vente : prix = coût / (1 − marge). Un coût de 1 000 € avec 20% de marge donne 1 250 €, pas 1 200 €. Le site et le TMS utilisent la même formule.' },
+        {
+          kind: 'table',
+          head: ['Résultat', 'Règle'],
+          rows: [
+            ['Coût interne', 'Camion (fixe + variable) + chauffeur + péages ; les champs manquants restent manquants, jamais 0.'],
+            ['Seuil de rentabilité', 'Coût interne total ; en dessous, la commande est en perte.'],
+            ['Prix recommandé', 'Coût interne / (1 − marge).'],
+            ['Prix tarifaire', 'Utilisé uniquement si le coût interne est incomplet ; clairement étiqueté.'],
+            ['Plancher public', 'Le site ne descend jamais sous le coût moyen de la flotte (€/km configuré sur les camions).'],
+          ],
+        },
+        { kind: 'h', text: 'Comment l’utiliser' },
+        {
+          kind: 'steps',
+          items: [
+            'Choisissez le camion et le chauffeur pour le coût, pas seulement pour l’itinéraire.',
+            'Saisissez la distance ; si le routage ne renvoie pas les péages, saisissez-les manuellement.',
+            'Définissez la marge souhaitée — préremplie depuis les tarifs, modifiable par calcul.',
+            'Lisez la base de calcul : « Prix à partir du coût interne + marge » ou « Prix d’après les tarifs (coût incomplet) ».',
+            'Appliquez le prix à la commande ou créez la commande avec les données du calcul.',
+          ],
+        },
+        { kind: 'h', text: 'Répartition multi-commandes' },
+        { kind: 'p', text: 'Quand un trajet porte plusieurs commandes, le coût du trajet est réparti selon une base configurable : km, poids, palettes, volume, ldm, temps, chiffre d’affaires ou part manuelle. Chaque commande reçoit son montant, la base et sa valeur ; ce qui ne peut être réparti reste visible comme non réparti, et les commandes sans valeur sur la base choisie sont signalées, pas valorisées à 0.' },
+        {
+          kind: 'list',
+          items: [
+            'La base se choisit dans Finance → Rentabilité → commandes.',
+            'Montant réparti + non réparti = coût d’origine du trajet.',
+            'Un coût n’est jamais réparti deux fois ; les calculs sont faits sur le serveur.',
+          ],
+        },
+        { kind: 'h', text: 'Coût du chauffeur' },
+        { kind: 'p', text: 'Si un chauffeur n’a pas de rémunération configurée, le système utilise la règle de coût valable à la date du calcul (brut, cotisations, pension, congés, indemnités) dans Finance → Coûts chauffeurs. Le coût mensuel est réparti sur les jours de trajet et la formule est affichée.' },
+        { kind: 'h', text: 'Ce qui manque encore' },
+        {
+          kind: 'list',
+          items: [
+            'La base « temps » n’a pas d’heures par commande dans les données et reste donc signalée comme manquante.',
+            'Le prix public issu du coût dépend du €/km configuré sur les camions ; sans lui, le tarif s’applique.',
+            'EBITDA, résultat net, P&L et certains rapports (TVA, clôture de période) ne sont pas encore implémentés.',
+          ],
+        },
+        { kind: 'warn', text: 'Ne remplissez pas les valeurs manquantes avec 0 pour « faire tomber juste » : 0 signifie un coût réel nul. Configurez le camion, le chauffeur et les péages, sinon le prix reste au tarif et est étiqueté comme tel.' },
+      ],
+    },
     clients: {
       title: "Clients et tarifs",
       summary: "Gardez le dossier commercial, les coordonnées et l’accès au portail au même endroit.",

@@ -53,6 +53,26 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import DateField from '../components/dashboard/DateField';
 import ActivityTimeline from '../components/ActivityTimeline';
 
+/** Ownership / variable cost inputs of the central cost model. */
+const COST_PROFILE_FIELDS = [
+  { key: 'purchasePrice', label: 'truck_cost_purchase_price', fallback: 'Purchase price (€)', step: '0.01' },
+  { key: 'purchaseDate', label: 'truck_cost_purchase_date', fallback: 'Purchase date', step: undefined, type: 'date' as const },
+  { key: 'residualValue', label: 'truck_cost_residual_value', fallback: 'Estimated residual value (€)', step: '0.01' },
+  { key: 'depreciationMonths', label: 'truck_cost_depreciation_months', fallback: 'Depreciation period (months)', step: '1' },
+  { key: 'leasingMonthly', label: 'truck_cost_leasing_monthly', fallback: 'Leasing / finance rate (€/month)', step: '0.01' },
+  { key: 'leasingInterestMonthly', label: 'truck_cost_leasing_interest', fallback: 'Interest included in the rate (€/month)', step: '0.01' },
+  { key: 'insuranceMonthly', label: 'truck_cost_insurance_monthly', fallback: 'Insurance (€/month)', step: '0.01' },
+  { key: 'roadTaxAnnual', label: 'truck_cost_road_tax_annual', fallback: 'Road tax (€/year)', step: '0.01' },
+  { key: 'apkCostAnnual', label: 'truck_cost_apk_annual', fallback: 'APK / inspections (€/year)', step: '0.01' },
+  { key: 'parkingMonthly', label: 'truck_cost_parking_monthly', fallback: 'Parking / storage (€/month)', step: '0.01' },
+  { key: 'washingMonthly', label: 'truck_cost_washing_monthly', fallback: 'Washing (€/month)', step: '0.01' },
+  { key: 'otherFixedMonthly', label: 'truck_cost_other_fixed', fallback: 'Other fixed costs (€/month)', step: '0.01' },
+  { key: 'tireCostPerKm', label: 'truck_cost_tire_per_km', fallback: 'Tyres (€/km)', step: '0.001' },
+  { key: 'repairCostPerKm', label: 'truck_cost_repair_per_km', fallback: 'Repairs (€/km)', step: '0.001' },
+  { key: 'adBlueConsumptionL100', label: 'truck_cost_adblue_consumption', fallback: 'AdBlue consumption (L/100 km)', step: '0.1' },
+  { key: 'adBluePricePerLiter', label: 'truck_cost_adblue_price', fallback: 'AdBlue price (€/L)', step: '0.001' },
+] as const;
+
 const TRUCK_TYPES = [
   { value: 'tautliner', label: 'truck_type_tautliner', default: 'Prelată (Tautliner)' },
   { value: 'frigo', label: 'truck_type_frigo', default: 'Frigorific (Frigo)' },
@@ -167,7 +187,8 @@ export default function TrucksPage() {
     maxWeightKg: '', maxPallets: '', maxLdm: '', maxVolumeCbm: '', payloadCapacity: '',
     heightCm: '', widthCm: '', lengthCm: '', axleCount: '', fuelType: '', fuelPricePerLiter: '',
     maintenanceCostPerKm: '', fixedCostPerDay: '',
-    costPerKm: '', fuelConsumption: '', totalMileage: '', nextMaintenanceMileage: '', driverId: '', trailerId: '', status: 'active'
+    costPerKm: '', fuelConsumption: '', totalMileage: '', nextMaintenanceMileage: '', driverId: '', trailerId: '', status: 'active',
+    ...Object.fromEntries(COST_PROFILE_FIELDS.map(f => [f.key, ''])),
   };
 
   const [form, setForm] = useState(editTruckParam ? initialForm : formStore.trucksForm || initialForm);
@@ -319,6 +340,11 @@ export default function TrucksPage() {
         fuelConsumption: form.fuelConsumption ? Number(form.fuelConsumption) : null,
         totalMileage: form.totalMileage ? Number(form.totalMileage) : null,
         nextMaintenanceMileage: form.nextMaintenanceMileage ? Number(form.nextMaintenanceMileage) : null,
+        ...Object.fromEntries(COST_PROFILE_FIELDS.map(f => [f.key,
+          f.type === 'date'
+            ? ((form as any)[f.key] || null)
+            : ((form as any)[f.key] === '' || (form as any)[f.key] === null ? null : Number((form as any)[f.key])),
+        ])),
         year: form.year ? Number(form.year) : null,
         vin: form.vin?.trim().toUpperCase() || null,
         registrationCountry: form.registrationCountry?.trim().toUpperCase() || null,
@@ -467,7 +493,12 @@ export default function TrucksPage() {
       maintenanceCostPerKm: truck.maintenanceCostPerKm || '', fixedCostPerDay: truck.fixedCostPerDay || '',
       costPerKm: truck.costPerKm || '', fuelConsumption: truck.fuelConsumption || '',
       totalMileage: truck.totalMileage || '', nextMaintenanceMileage: truck.nextMaintenanceMileage || '', driverId: truck.driver?.id || '',
-      trailerId: truck.trailer?.id || '', status: truck.status || 'active'
+      trailerId: truck.trailer?.id || '', status: truck.status || 'active',
+      ...Object.fromEntries(COST_PROFILE_FIELDS.map(f => {
+        const raw = truck[f.key];
+        if (raw === null || raw === undefined) return [f.key, ''];
+        return [f.key, f.type === 'date' ? String(raw).slice(0, 10) : raw];
+      })),
     });
     setEditId(truck.id);
     setFormErrors({});
@@ -1443,8 +1474,28 @@ export default function TrucksPage() {
               <h4 className="text-sm font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5"><Coins className="w-4 h-4"/>{t('section_costs_maintenance', '6. Costs & Maintenance')}</h4>
             </div>
             <div><label className="label font-semibold">{t('costPerKm', 'Average cost / km')} (€)</label><input type="number" step="0.01" min="0" className="input" value={form.costPerKm} onChange={e => setForm({...form, costPerKm: e.target.value})} /></div>
+            <div><label className="label font-semibold">{t('maintenanceCostPerKm', 'Maintenance €/km')}</label><input type="number" step="0.001" min="0" className="input" value={form.maintenanceCostPerKm} onChange={e => setForm({...form, maintenanceCostPerKm: e.target.value})} /></div>
+            <div><label className="label font-semibold">{t('fixedCostPerDay', 'Fixed cost / day (€)')}</label><input type="number" step="0.01" min="0" className="input" value={form.fixedCostPerDay} onChange={e => setForm({...form, fixedCostPerDay: e.target.value})} /></div>
             <div><label className="label font-semibold">{t('totalMileage', 'Total Mileage (km)')}</label><input type="number" min="0" className="input" value={form.totalMileage} onChange={e => setForm({...form, totalMileage: e.target.value})} /></div>
             <div><label className="label font-semibold">{t('nextMaintenanceMileage', 'Next Maintenance (km)')}</label><input type="number" min="0" className="input" value={form.nextMaintenanceMileage} onChange={e => setForm({...form, nextMaintenanceMileage: e.target.value})} /></div>
+
+            <div className="xl:col-span-4 pb-2 mb-2 mt-4 border-b border-border/50">
+              <h4 className="text-sm font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5"><Coins className="w-4 h-4"/>{t('section_vehicle_cost_profile', '6b. Ownership & variable cost profile')}</h4>
+              <p className="mt-1 text-[11px] text-text-muted">{t('vehicle_cost_profile_hint', 'Used by the central cost engine. Leasing and depreciation are never added together: a financed vehicle counts its lease, an owned one counts depreciation.')}</p>
+            </div>
+            {COST_PROFILE_FIELDS.map(f => (
+              <div key={f.key}>
+                <label className="label font-semibold">{t(f.label, f.fallback)}</label>
+                <input
+                  type={f.type === 'date' ? 'date' : 'number'}
+                  step={f.type === 'date' ? undefined : f.step}
+                  min={f.type === 'date' ? undefined : 0}
+                  className="input"
+                  value={(form as any)[f.key] ?? ''}
+                  onChange={e => setForm({ ...form, [f.key]: e.target.value })}
+                />
+              </div>
+            ))}
           </div>
         </form>
       </DetailDrawer>

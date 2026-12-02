@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigation2, Loader2, RouteIcon, Clock, Gauge, Banknote, ChevronDown, ChevronUp, Zap, Calculator } from 'lucide-react';
 import api from '../lib/api';
+import { fmtMoney } from '../lib/format';
+import { MISSING_FIELDS, translateMissing, useCompactT } from '../lib/financeExtraI18n';
 interface RouteResult {
   distanceKm: number;
   durationMin: number;
@@ -45,9 +47,12 @@ export default function RouteCalculator({
     i18n
   } = useTranslation();
   const lang = i18n.language || 'ro';
+  const tm = useCompactT(MISSING_FIELDS);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<RouteResult | null>(null);
   const [quoteResult, setQuoteResult] = useState<any | null>(null);
+  // Cost estimate comes from the central cost model (never computed here).
+  const [estimate, setEstimate] = useState<any | null>(null);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(true);
   const calculate = async () => {
@@ -59,6 +64,7 @@ export default function RouteCalculator({
     setError('');
     setResult(null);
     setQuoteResult(null);
+    setEstimate(null);
     try {
       const res = await api.post('/routing/calculate', {
         originAddress: pickupAddress,
@@ -72,6 +78,15 @@ export default function RouteCalculator({
       } else {
         setResult(res.data);
         setExpanded(true);
+        try {
+          const estRes = await api.post('/finance/cost-estimate', {
+            distanceKm: res.data.distanceKm,
+            tollCost: res.data.tollCost > 0 ? res.data.tollCost : null,
+          });
+          setEstimate(estRes.data || null);
+        } catch (ee) {
+          console.error('Failed to calculate the cost estimate', ee);
+        }
         try {
           const qRes = await api.post('/public/calculate-quote', {
             distanceKm: res.data.distanceKm,
@@ -95,8 +110,11 @@ export default function RouteCalculator({
       setLoading(false);
     }
   };
-  const fuelCost = result ? result.distanceKm / 100 * avgConsumptionL100 * dieselPricePerL : 0;
-  const totalEstimated = result ? fuelCost + (result.tollCost || 0) : 0;
+  const fuelCost = estimate?.components?.fuel?.value ?? null;
+  const driverCost = estimate?.components?.driver?.value ?? null;
+  const vehicleCost = estimate?.components?.vehicle?.value ?? null;
+  const totalEstimated: number | null = estimate?.total ?? null;
+  const estimateIncomplete = !!estimate && !estimate.costComplete;
   const labels: Record<string, any> = {
     ro: {
       calc: 'Calculează rută',
@@ -234,8 +252,8 @@ export default function RouteCalculator({
                 </div>
                 <div className="divide-y divide-border/50">
                   <div className="px-3 py-2 flex justify-between items-center">
-                    <span className="text-xs text-text-secondary">⛽ {L.fuel} ({avgConsumptionL100}{t("jsx_l100km")}{dieselPricePerL.toFixed(2)}{t("jsx_L")}</span>
-                    <span className="text-sm font-semibold text-text">€{fuelCost.toFixed(2)}</span>
+                    <span className="text-xs text-text-secondary">⛽ {L.fuel}</span>
+                    <span className="text-sm font-semibold text-text">{fuelCost === null ? '—' : fmtMoney(fuelCost)}</span>
                   </div>
                   <div className="px-3 py-2 flex justify-between items-center">
                     <span className="text-xs text-text-secondary">🛣️ {L.tolls}</span>
@@ -243,12 +261,33 @@ export default function RouteCalculator({
                       {result.tollCost > 0 ? `€${result.tollCost.toFixed(2)}` : '—'}
                     </span>
                   </div>
+                  <div className="px-3 py-2 flex justify-between items-center">
+                    <span className="text-xs text-text-secondary">🚚 {t('fc_vehicle_cost')}{estimate?.truck?.plate ? ` · ${estimate.truck.plate}` : ''}</span>
+                    <span className="text-sm font-semibold text-text">{vehicleCost === null ? '—' : fmtMoney(vehicleCost)}</span>
+                  </div>
+                  <div className="px-3 py-2 flex justify-between items-center">
+                    <span className="text-xs text-text-secondary">{t('fc_driver')}</span>
+                    <span className="text-sm font-semibold text-text">{driverCost === null ? '—' : fmtMoney(driverCost)}</span>
+                  </div>
                   <div className="px-3 py-2.5 flex justify-between items-center bg-primary/5">
                     <span className="text-xs font-bold text-primary uppercase">{L.total}</span>
-                    <span className="text-base font-bold text-primary">€{totalEstimated.toFixed(2)}</span>
+                    <span className="text-base font-bold text-primary">{totalEstimated === null ? '—' : fmtMoney(totalEstimated)}</span>
                   </div>
                 </div>
               </div>
+
+              {estimateIncomplete && (
+                <p className="text-[10px] font-semibold text-warning">
+                  {t('fc_estimate_incomplete')}
+                  {estimate?.missingFields?.length ? `: ${translateMissing(tm, estimate.missingFields)}` : ''}
+                </p>
+              )}
+              {estimate?.minPrice != null && (
+                <div className="flex items-center justify-between rounded-lg bg-primary/10 px-3 py-1.5">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-primary">{t('fc_min_price')}</span>
+                  <span className="text-xs font-black text-primary">{fmtMoney(estimate.minPrice)}</span>
+                </div>
+              )}
 
               {/* Recommended Client Price */}
               {quoteResult && <div className="bg-card rounded-xl border border-border overflow-hidden mt-2">
@@ -300,7 +339,7 @@ export default function RouteCalculator({
                 {/* Apply Button */}
                 <button type="button" onClick={() => onApply({
             distanceKm: result.distanceKm,
-            estimatedCost: parseFloat(totalEstimated.toFixed(2)),
+            estimatedCost: totalEstimated ?? undefined,
             recommendedPrice: quoteResult?.recommendedPrice
           })} className="flex items-center gap-1.5 px-4 py-2 bg-success text-white rounded-lg text-xs font-bold hover:bg-green-700 transition-colors shadow-sm">
                   <Navigation2 className="w-3.5 h-3.5" />

@@ -38,6 +38,7 @@ export const HELP_STRUCTURE: HelpCategoryDef[] = [
       { id: 'invoices', page: '/invoices', icon: 'Receipt', diagram: 'finance' },
       { id: 'expenses-payroll', page: '/expenses', icon: 'Wallet' },
       { id: 'analytics', page: '/financial', icon: 'BarChart3' },
+      { id: 'pricing', page: '/financial', icon: 'Banknote' },
     ],
   },
   {

@@ -749,6 +749,59 @@ export const nl: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Kostenmodel en prijs uit kost',
+      summary: 'Eén berekening voor kost, marge, prijs en kostentoerekening over meerdere orders.',
+      blocks: [
+        { kind: 'p', text: 'Orders, de snelle calculator, de wizard en Financieel gebruiken hetzelfde kostenmodel: de interne kost komt uit het TMS-model (truck, chauffeur, tol) en de prijs wordt daaruit afgeleid. De frontend berekent geen gezaghebbende prijzen meer zelf.' },
+        { kind: 'h', text: 'Marge, geen opslag' },
+        { kind: 'p', text: 'De marge geldt op de verkoopprijs: prijs = kost / (1 − marge). Bij 1.000 € kost en 20% marge is de prijs 1.250 €, niet 1.200 €. De website en het TMS gebruiken dezelfde formule.' },
+        {
+          kind: 'table',
+          head: ['Resultaat', 'Regel'],
+          rows: [
+            ['Interne kost', 'Truck (vast + variabel) + chauffeur + tol; ontbrekende velden blijven ontbreken, nooit 0.'],
+            ['Break-even', 'Totale interne kost; daaronder lijdt de order verlies.'],
+            ['Aanbevolen prijs', 'Interne kost / (1 − marge).'],
+            ['Tariefprijs', 'Alleen gebruikt als de interne kost onvolledig is; expliciet gelabeld.'],
+            ['Publieke kostenvloer', 'De website zakt nooit onder de gemiddelde vlootkost (€/km op trucks).'],
+          ],
+        },
+        { kind: 'h', text: 'Hoe gebruik je het' },
+        {
+          kind: 'steps',
+          items: [
+            'Kies de truck en chauffeur voor de kost, niet alleen voor de route.',
+            'Vul de afstand in; als de routering geen tol geeft, voer de tol handmatig in.',
+            'Stel de gewenste marge in — vooraf gevuld uit de tarieven, per berekening aanpasbaar.',
+            'Lees de rekenbasis: “Prijs uit interne kost + marge” of “Prijs uit tarieven (kost onvolledig)”.',
+            'Pas de prijs toe op de order of maak de order met de berekening.',
+          ],
+        },
+        { kind: 'h', text: 'Toerekening over meerdere orders' },
+        { kind: 'p', text: 'Bij meerdere orders op één rit wordt de ritkost verdeeld op een instelbare basis: km, gewicht, pallets, volume, ldm, tijd, omzet of handmatig aandeel. Elke order krijgt het toegerekende bedrag, de basis en de basiswaarde; wat niet kan worden toegerekend blijft zichtbaar als niet-toegerekend, en orders zonder waarde op de gekozen basis worden gemarkeerd, niet op 0 gezet.' },
+        {
+          kind: 'list',
+          items: [
+            'Kies de basis in Financieel → Winstgevendheid → orders.',
+            'Toegerekend + niet-toegerekend = de oorspronkelijke ritkost.',
+            'Een kost wordt nooit dubbel toegerekend; de berekening gebeurt op de server.',
+          ],
+        },
+        { kind: 'h', text: 'Chauffeurskost' },
+        { kind: 'p', text: 'Heeft een chauffeur geen loon ingesteld, dan gebruikt het systeem de kostregel die geldt op de berekeningsdatum (bruto, premies, pensioen, vakantiegeld, dagvergoeding) uit Financieel → Chauffeurskosten. De maandkost wordt over ritdagen verdeeld en de formule wordt getoond.' },
+        { kind: 'h', text: 'Wat nog ontbreekt' },
+        {
+          kind: 'list',
+          items: [
+            'De basis “tijd” heeft geen uren per order in de data en blijft dus als ontbrekend gemarkeerd.',
+            'De publieke prijs uit kost hangt af van de €/km op de trucks; zonder die waarde geldt het tarief.',
+            'EBITDA, nettowinst, P&L en sommige rapporten (btw, periodeafsluiting) zijn nog niet gebouwd.',
+          ],
+        },
+        { kind: 'warn', text: 'Vul ontbrekende waarden niet met 0 om de berekening “rond” te krijgen: 0 betekent een echte kost van nul. Stel truck, chauffeur en tol in, anders blijft de prijs op tarief en wordt dat zo gelabeld.' },
+      ],
+    },
     clients: {
       title: 'Klanten en tarieven',
       summary: 'Houd het commerciële dossier, contactgegevens en portaaltoegang op één plek.',

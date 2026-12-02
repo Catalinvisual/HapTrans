@@ -91,6 +91,19 @@ export class CreateTrailerDto {
   @IsOptional()
   @IsDateString()
   apkExpiry?: string | null;
+
+  // --- Cost profile (managerial) ---
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) purchasePrice?: number;
+  @IsOptional() @IsDateString() purchaseDate?: string | null;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) residualValue?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) depreciationMonths?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) leasingMonthly?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) insuranceMonthly?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) apkCostAnnual?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) tireCostPerKm?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) maintenanceCostPerKm?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) parkingMonthly?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) fridgeCostPerDay?: number;
 }
 
 export class UpdateTrailerDto {
@@ -174,4 +187,17 @@ export class UpdateTrailerDto {
   @IsOptional()
   @IsDateString()
   apkExpiry?: string | null;
+
+  // --- Cost profile (managerial) ---
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) purchasePrice?: number;
+  @IsOptional() @IsDateString() purchaseDate?: string | null;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) residualValue?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) depreciationMonths?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) leasingMonthly?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) insuranceMonthly?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) apkCostAnnual?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) tireCostPerKm?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) maintenanceCostPerKm?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) parkingMonthly?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) fridgeCostPerDay?: number;
 }

@@ -749,6 +749,59 @@ export const es: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Motor de costes y precio desde el coste',
+      summary: 'Un solo cálculo para coste, margen, precio y reparto de costes entre varios pedidos.',
+      blocks: [
+        { kind: 'p', text: 'Pedidos, la calculadora rápida, el asistente y Finanzas usan el mismo motor de costes: el coste interno sale del modelo TMS (camión, conductor, peajes) y el precio se deriva de él. El frontend ya no calcula precios autoritativos por su cuenta.' },
+        { kind: 'h', text: 'Margen, no recargo' },
+        { kind: 'p', text: 'El margen se aplica sobre el precio de venta: precio = coste / (1 − margen). Un coste de 1.000 € con 20% de margen da 1.250 €, no 1.200 €. La web y el TMS usan la misma fórmula.' },
+        {
+          kind: 'table',
+          head: ['Resultado', 'Regla'],
+          rows: [
+            ['Coste interno', 'Camión (fijo + variable) + conductor + peajes; los campos que faltan siguen faltando, nunca 0.'],
+            ['Punto de equilibrio', 'Coste interno total; por debajo, el pedido opera con pérdidas.'],
+            ['Precio recomendado', 'Coste interno / (1 − margen).'],
+            ['Precio por tarifas', 'Solo cuando el coste interno está incompleto; se etiqueta explícitamente.'],
+            ['Suelo público', 'La web nunca baja del coste medio de la flota (€/km configurado en los camiones).'],
+          ],
+        },
+        { kind: 'h', text: 'Cómo usarlo' },
+        {
+          kind: 'steps',
+          items: [
+            'Elige el camión y el conductor para el coste, no solo para la ruta.',
+            'Introduce la distancia; si el enrutado no devuelve peajes, introdúcelos manualmente.',
+            'Define el margen deseado — viene de las tarifas, pero puedes cambiarlo por cálculo.',
+            'Lee la base de cálculo: «Precio desde coste interno + margen» o «Precio según tarifas (coste incompleto)».',
+            'Aplica el precio al pedido o crea el pedido con los datos del cálculo.',
+          ],
+        },
+        { kind: 'h', text: 'Reparto entre varios pedidos' },
+        { kind: 'p', text: 'Cuando un viaje lleva varios pedidos, el coste se reparte según una base configurable: km, peso, palés, volumen, ldm, tiempo, ingresos o cuota manual. Cada pedido recibe su importe, la base y su valor; lo que no se puede repartir queda visible como no asignado, y los pedidos sin valor en la base elegida se marcan, no se costean a 0.' },
+        {
+          kind: 'list',
+          items: [
+            'La base se elige en Finanzas → Rentabilidad → pedidos.',
+            'Importe asignado + no asignado = coste original del viaje.',
+            'Un coste nunca se asigna dos veces; los cálculos se hacen en el servidor.',
+          ],
+        },
+        { kind: 'h', text: 'Coste del conductor' },
+        { kind: 'p', text: 'Si un conductor no tiene salario configurado, el sistema usa la regla de coste vigente en la fecha del cálculo (bruto, cotizaciones, pensión, vacaciones, dietas) en Finanzas → Costes de conductores. El coste mensual se reparte por días de viaje y se muestra la fórmula.' },
+        { kind: 'h', text: 'Lo que aún falta' },
+        {
+          kind: 'list',
+          items: [
+            'La base «tiempo» no tiene horas por pedido en los datos, así que queda marcada como faltante.',
+            'El precio público desde coste depende del €/km configurado en los camiones; sin él se aplica la tarifa.',
+            'EBITDA, beneficio neto, P&L y algunos informes (IVA, cierre de periodo) aún no están implementados.',
+          ],
+        },
+        { kind: 'warn', text: 'No rellenes los valores que faltan con 0 para «cuadrar» el cálculo: 0 significa coste real cero. Configura el camión, el conductor y los peajes; si no, el precio sigue en tarifas y así se etiqueta.' },
+      ],
+    },
     clients: {
       title: "Clientes y tarifas",
       summary: "Mantén la ficha comercial, los contactos y el acceso al portal en un solo lugar.",

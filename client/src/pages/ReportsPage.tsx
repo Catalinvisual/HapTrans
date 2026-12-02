@@ -320,18 +320,33 @@ export default function ReportsPage() {
           ))}
         </div>
         <div className="h-5 w-px bg-border mx-1 hidden md:block" />
-        <select value={clientId} onChange={e => setClientId(e.target.value)} title={t('rp_filter_client')} className="input !py-1.5 !text-xs h-8 w-40 bg-surface/60 shrink-0">
-          <option value="all">{t('rp_filter_client')}</option>
-          {clients.slice(0, 300).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <select value={truckId} onChange={e => setTruckId(e.target.value)} title={t('rp_filter_truck')} className="input !py-1.5 !text-xs h-8 w-36 bg-surface/60 shrink-0">
-          <option value="all">{t('rp_filter_truck')}</option>
-          {trucks.slice(0, 200).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-        <select value={driverId} onChange={e => setDriverId(e.target.value)} title={t('rp_filter_driver')} className="input !py-1.5 !text-xs h-8 w-36 bg-surface/60 shrink-0">
-          <option value="all">{t('rp_filter_driver')}</option>
-          {drivers.slice(0, 200).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <div className="w-40 shrink-0">
+          <CustomSelect
+            size="sm"
+            value={clientId}
+            onChange={setClientId}
+            title={t('rp_filter_client')}
+            options={[{ value: 'all', label: t('rp_filter_client') }, ...clients.slice(0, 300).map(c => ({ value: c.id, label: c.name }))]}
+          />
+        </div>
+        <div className="w-36 shrink-0">
+          <CustomSelect
+            size="sm"
+            value={truckId}
+            onChange={setTruckId}
+            title={t('rp_filter_truck')}
+            options={[{ value: 'all', label: t('rp_filter_truck') }, ...trucks.slice(0, 200).map(c => ({ value: c.id, label: c.name }))]}
+          />
+        </div>
+        <div className="w-36 shrink-0">
+          <CustomSelect
+            size="sm"
+            value={driverId}
+            onChange={setDriverId}
+            title={t('rp_filter_driver')}
+            options={[{ value: 'all', label: t('rp_filter_driver') }, ...drivers.slice(0, 200).map(c => ({ value: c.id, label: c.name }))]}
+          />
+        </div>
         <div className="flex-1" />
         <button
           onClick={() => activeKey && runPreview(activeKey)}

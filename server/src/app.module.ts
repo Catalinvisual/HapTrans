@@ -44,7 +44,7 @@ import { PortalAuthModule } from './portal-auth/portal-auth.module';
 import { PortalModule } from './portal/portal.module';
 import { ActionLogsModule } from './action-logs/action-logs.module';
 import { TelematicsModule } from './telematics/telematics.module';
-import { FinancialModule } from './financial/financial.module';
+import { FinanceModule } from './finance/finance.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { ReportsModule } from './reports/reports.module';
 import { PdfArchivingModule } from './archiving/pdf-archiving.module';
@@ -121,7 +121,7 @@ import { EmissionsModule } from './emissions/emissions.module';
     PlanningModule,
     ActionLogsModule,
     TelematicsModule,
-    FinancialModule,
+    FinanceModule,
     AnalyticsModule,
     ReportsModule,
     PdfArchivingModule,

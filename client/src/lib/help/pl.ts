@@ -749,6 +749,59 @@ export const pl: HelpLocaleText = {
         },
       ],
     },
+    pricing: {
+      title: 'Silnik kosztów i cena z kosztu',
+      summary: 'Jedno obliczenie kosztu, marży, ceny i podziału kosztów na wiele zamówień.',
+      blocks: [
+        { kind: 'p', text: 'Zamówienia, szybki kalkulator, kreator i Finanse korzystają z tego samego silnika kosztów: koszt wewnętrzny pochodzi z modelu TMS (ciężarówka, kierowca, opłaty drogowe), a cena jest z niego wyliczana. Frontend nie liczy już samodzielnie wiążących cen.' },
+        { kind: 'h', text: 'Marża, nie narzut' },
+        { kind: 'p', text: 'Marża odnosi się do ceny sprzedaży: cena = koszt / (1 − marża). Koszt 1.000 € i marża 20% dają 1.250 €, a nie 1.200 €. Strona i TMS używają tego samego wzoru.' },
+        {
+          kind: 'table',
+          head: ['Wynik', 'Zasada'],
+          rows: [
+            ['Koszt wewnętrzny', 'Ciężarówka (stałe + zmienne) + kierowca + opłaty drogowe; brakujące pola pozostają brakujące, nigdy 0.'],
+            ['Próg rentowności', 'Całkowity koszt wewnętrzny; poniżej zamówienie przynosi stratę.'],
+            ['Cena rekomendowana', 'Koszt wewnętrzny / (1 − marża).'],
+            ['Cena z taryf', 'Tylko gdy koszt wewnętrzny jest niekompletny; wyraźnie oznaczona.'],
+            ['Publiczne minimum', 'Strona nigdy nie schodzi poniżej średniego kosztu floty (€/km ustawione na ciężarówkach).'],
+          ],
+        },
+        { kind: 'h', text: 'Jak tego używać' },
+        {
+          kind: 'steps',
+          items: [
+            'Wybierz ciężarówkę i kierowcę do kosztu, nie tylko do trasy.',
+            'Wpisz odległość; jeśli trasowanie nie zwraca opłat, wpisz je ręcznie.',
+            'Ustaw żądaną marżę — jest wstępnie z taryf, ale można ją zmienić dla obliczenia.',
+            'Odczytaj podstawę: „Cena z kosztu wewnętrznego + marża” lub „Cena z taryf (koszt niekompletny)”.',
+            'Zastosuj cenę w zamówieniu lub utwórz zamówienie z danymi obliczenia.',
+          ],
+        },
+        { kind: 'h', text: 'Podział na wiele zamówień' },
+        { kind: 'p', text: 'Gdy jedna trasa wiezie kilka zamówień, koszt trasy dzieli się według konfigurowalnej podstawy: km, waga, palety, objętość, ldm, czas, przychód lub udział ręczny. Każde zamówienie dostaje swoją kwotę, podstawę i jej wartość; to, czego nie da się przypisać, pozostaje widoczne jako nieprzypisane, a zamówienia bez wartości wybranej podstawy są oznaczane, a nie kosztowane na 0.' },
+        {
+          kind: 'list',
+          items: [
+            'Podstawę wybiera się w Finanse → Rentowność → zamówienia.',
+            'Kwota przypisana + nieprzypisana = pierwotny koszt trasy.',
+            'Koszt nigdy nie jest przypisywany dwa razy; obliczenia wykonuje serwer.',
+          ],
+        },
+        { kind: 'h', text: 'Koszt kierowcy' },
+        { kind: 'p', text: 'Jeśli kierowca nie ma ustawionego wynagrodzenia, system używa reguły kosztu obowiązującej w dacie obliczenia (brutto, składki, emerytura, urlop, diety) z Finanse → Koszty kierowców. Koszt miesięczny jest rozliczany na dni trasy, a wzór jest pokazany.' },
+        { kind: 'h', text: 'Czego jeszcze brakuje' },
+        {
+          kind: 'list',
+          items: [
+            'Podstawa „czas” nie ma godzin na zamówienie w danych, więc pozostaje oznaczona jako brakująca.',
+            'Publiczna cena z kosztu zależy od €/km ustawionego na ciężarówkach; bez tego działa taryfa.',
+            'EBITDA, zysk netto, P&L i niektóre raporty (VAT, zamknięcie okresu) nie są jeszcze wdrożone.',
+          ],
+        },
+        { kind: 'warn', text: 'Nie uzupełniaj brakujących wartości zerem, żeby „wyszło”: 0 oznacza realny zerowy koszt. Ustaw ciężarówkę, kierowcę i opłaty, inaczej cena pozostanie na taryfach i tak będzie oznaczona.' },
+      ],
+    },
     clients: {
       title: "Klienci i taryfy",
       summary: "Trzymaj kartę handlową, kontakty i dostęp do portalu w jednym miejscu.",

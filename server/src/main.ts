@@ -98,6 +98,243 @@ async function preFlightDbFix(): Promise<void> {
     await client.query(`ALTER TABLE IF EXISTS "drivers" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP DEFAULT now()`);
     await client.query(`ALTER TABLE IF EXISTS "drivers" ALTER COLUMN "updated_at" DROP NOT NULL`).catch(() => {});
 
+    // Vehicle cost profiles (additive, nullable). Depreciation and leasing are
+    // stored separately; the cost model never adds both for the same vehicle.
+    const truckCostColumns: Array<[string, string]> = [
+      ['purchasePrice', 'numeric'], ['purchaseDate', 'date'], ['residualValue', 'numeric'],
+      ['depreciationMonths', 'integer'], ['leasingMonthly', 'numeric'], ['leasingInterestMonthly', 'numeric'],
+      ['insuranceMonthly', 'numeric'], ['roadTaxAnnual', 'numeric'], ['apkCostAnnual', 'numeric'],
+      ['otherFixedMonthly', 'numeric'], ['parkingMonthly', 'numeric'], ['washingMonthly', 'numeric'],
+      ['tireCostPerKm', 'numeric'], ['repairCostPerKm', 'numeric'],
+      ['adBlueConsumptionL100', 'numeric'], ['adBluePricePerLiter', 'numeric'],
+      ['downtimeCostPerDay', 'numeric'],
+    ];
+    for (const [col, type] of truckCostColumns) {
+      await client.query(`ALTER TABLE IF EXISTS "trucks" ADD COLUMN IF NOT EXISTS "${col}" ${type}`).catch(() => {});
+    }
+    const trailerCostColumns: Array<[string, string]> = [
+      ['purchasePrice', 'numeric'], ['purchaseDate', 'date'], ['residualValue', 'numeric'],
+      ['depreciationMonths', 'integer'], ['leasingMonthly', 'numeric'], ['insuranceMonthly', 'numeric'],
+      ['apkCostAnnual', 'numeric'], ['tireCostPerKm', 'numeric'], ['maintenanceCostPerKm', 'numeric'],
+      ['parkingMonthly', 'numeric'], ['fridgeCostPerDay', 'numeric'],
+    ];
+    for (const [col, type] of trailerCostColumns) {
+      await client.query(`ALTER TABLE IF EXISTS "trailers" ADD COLUMN IF NOT EXISTS "${col}" ${type}`).catch(() => {});
+    }
+
+    // Supplier invoices (Accounts Payable): real due dates and payments, so
+    // "overdue payables" is a fact instead of an assumption. Additive only.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "supplier_invoices" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "supplierName" character varying NOT NULL,
+        "invoiceNumber" character varying NOT NULL,
+        "invoiceDate" date NOT NULL,
+        "dueDate" date,
+        "currency" character varying NOT NULL DEFAULT 'EUR',
+        "netAmount" numeric(12,2) NOT NULL DEFAULT 0,
+        "vatAmount" numeric(12,2) NOT NULL DEFAULT 0,
+        "totalAmount" numeric(12,2) NOT NULL DEFAULT 0,
+        "status" character varying NOT NULL DEFAULT 'open',
+        "tripId" uuid,
+        "orderId" uuid,
+        "expenseId" uuid,
+        "documentUrl" character varying,
+        "notes" text,
+        "createdBy" uuid,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        "updatedAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_supplier_invoices" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    // Database-level protection against entering the same supplier invoice twice.
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_supplier_invoices_number" ON "supplier_invoices" (COALESCE("companyId", '00000000-0000-0000-0000-000000000000'::uuid), lower("supplierName"), lower("invoiceNumber"))`).catch(() => {});
+    await client.query(`CREATE INDEX IF NOT EXISTS "ix_supplier_invoices_due" ON "supplier_invoices" ("dueDate")`).catch(() => {});
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "supplier_invoice_payments" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "invoiceId" uuid NOT NULL,
+        "amount" numeric(12,2) NOT NULL,
+        "paidAt" TIMESTAMP NOT NULL DEFAULT now(),
+        "method" character varying,
+        "reference" character varying,
+        "createdBy" uuid,
+        "createdByName" character varying,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_supplier_invoice_payments" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE INDEX IF NOT EXISTS "ix_supplier_invoice_payments_invoice" ON "supplier_invoice_payments" ("invoiceId")`).catch(() => {});
+
+    // Expense attribution: an expense must be linkable to truck, trailer, driver,
+    // trip, order and supplier so fleet/trip cost is real, not company-wide only.
+    for (const [col, type] of [
+      ['truckId', 'uuid'], ['trailerId', 'uuid'], ['driverId', 'uuid'],
+      ['tripId', 'uuid'], ['orderId', 'uuid'],
+      ['supplierName', 'character varying'], ['supplierInvoiceId', 'uuid'],
+      ['vatAmount', 'numeric(12,2)'], ['vatRate', 'numeric(5,2)'], ['vatType', 'character varying'],
+      ['fxRate', 'numeric(14,6)'], ['originalCurrency', 'character varying'], ['originalAmount', 'numeric(12,2)'],
+    ] as Array<[string, string]>) {
+      await client.query(`ALTER TABLE IF EXISTS "expenses" ADD COLUMN IF NOT EXISTS "${col}" ${type}`).catch(() => {});
+    }
+
+    // Financial period closing + audit trail + post-closing adjustments.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "finance_periods" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "periodStart" date NOT NULL,
+        "periodEnd" date NOT NULL,
+        "status" character varying NOT NULL DEFAULT 'closed',
+        "closedAt" TIMESTAMP NOT NULL DEFAULT now(),
+        "closedBy" uuid,
+        "closedByName" character varying,
+        "note" text,
+        "reopenedAt" TIMESTAMP,
+        "reopenedBy" uuid,
+        "reopenedByName" character varying,
+        "reopenReason" text,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_finance_periods" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_finance_periods_range" ON "finance_periods" (COALESCE("companyId", '00000000-0000-0000-0000-000000000000'::uuid), "periodStart", "periodEnd")`).catch(() => {});
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "finance_audit_log" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "entity" character varying NOT NULL,
+        "entityId" character varying,
+        "action" character varying NOT NULL,
+        "beforeData" jsonb,
+        "afterData" jsonb,
+        "actorId" uuid,
+        "actorName" character varying,
+        "reason" text,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_finance_audit_log" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE INDEX IF NOT EXISTS "ix_finance_audit_created" ON "finance_audit_log" ("createdAt")`).catch(() => {});
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "finance_adjustments" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "tripId" uuid,
+        "orderId" uuid,
+        "clientId" uuid,
+        "amount" numeric(12,2) NOT NULL,
+        "category" character varying NOT NULL DEFAULT 'other',
+        "reason" text NOT NULL,
+        "periodStart" date,
+        "periodEnd" date,
+        "createdBy" uuid,
+        "createdByName" character varying,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_finance_adjustments" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+
+    // Employer cost rules for drivers, dated (CAO / contract can change).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "driver_cost_rules" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "driverId" uuid,
+        "label" character varying NOT NULL,
+        "validFrom" date NOT NULL,
+        "validTo" date,
+        "currency" character varying NOT NULL DEFAULT 'EUR',
+        "grossMonthly" numeric(12,2),
+        "employerSocialPct" numeric(5,2),
+        "pensionPct" numeric(5,2),
+        "holidayAllowancePct" numeric(5,2),
+        "overtimeMultiplier" numeric(4,2),
+        "perDiemPerDay" numeric(10,2),
+        "otherMonthly" numeric(12,2),
+        "source" character varying,
+        "notes" text,
+        "createdBy" uuid,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        "updatedAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_driver_cost_rules" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE INDEX IF NOT EXISTS "ix_driver_cost_rules_valid" ON "driver_cost_rules" ("validFrom", "validTo")`).catch(() => {});
+
+    // Dated FX rates: a historical transaction is never re-converted at today's rate.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "fx_rates" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "base" character varying(3) NOT NULL,
+        "quote" character varying(3) NOT NULL,
+        "rate" numeric(14,6) NOT NULL,
+        "validFrom" date NOT NULL,
+        "source" character varying,
+        "createdBy" uuid,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_fx_rates" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_fx_rates_pair_date" ON "fx_rates" ("base", "quote", "validFrom")`).catch(() => {});
+
+    // VAT rules per country / operation, dated.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "vat_rules" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "country" character varying(2) NOT NULL,
+        "operationType" character varying NOT NULL DEFAULT 'transport',
+        "rate" numeric(5,2) NOT NULL,
+        "reverseCharge" boolean NOT NULL DEFAULT false,
+        "deductiblePct" numeric(5,2),
+        "validFrom" date NOT NULL,
+        "validTo" date,
+        "source" character varying,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_vat_rules" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_vat_rules_key" ON "vat_rules" ("country", "operationType", "validFrom")`).catch(() => {});
+
+    // Company financial settings: tax rate for net profit, opening cash balance.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "finance_settings" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "currency" character varying NOT NULL DEFAULT 'EUR',
+        "taxRatePct" numeric(5,2),
+        "openingCashBalance" numeric(14,2),
+        "openingCashDate" date,
+        "updatedBy" uuid,
+        "updatedAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_finance_settings" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_finance_settings_company" ON "finance_settings" (COALESCE("companyId", '00000000-0000-0000-0000-000000000000'::uuid))`).catch(() => {});
+
+    // Quote versions: an accepted quote keeps the calculation and rates it had.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "quote_versions" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "quoteRequestId" uuid NOT NULL,
+        "version" integer NOT NULL,
+        "totalAmount" numeric(12,2),
+        "currency" character varying NOT NULL DEFAULT 'EUR',
+        "validUntil" date,
+        "snapshot" jsonb,
+        "status" character varying NOT NULL DEFAULT 'draft',
+        "createdBy" uuid,
+        "createdByName" character varying,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_quote_versions" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_quote_versions_number" ON "quote_versions" ("quoteRequestId", "version")`).catch(() => {});
+
     // Invoices table fixes: ensure id and createdAt defaults and backfill any NULL values
     await client.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto";`).catch(() => {});
     await client.query(`ALTER TABLE IF EXISTS "invoices" ALTER COLUMN "id" SET DEFAULT gen_random_uuid()`).catch(() => {});
@@ -945,7 +1182,9 @@ async function bootstrap() {
     process.exit(1);
   }
 
-  await app.listen(port, '0.0.0.0');
+  // Bind address is overridable so local verification stays on loopback;
+  // deployments keep listening on all interfaces by default.
+  await app.listen(port, process.env.HOST || '0.0.0.0');
   // Seed admin user on first run
   try {
     const authService = app.get(AuthService);

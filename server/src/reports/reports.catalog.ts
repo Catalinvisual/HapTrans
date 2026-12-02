@@ -256,6 +256,11 @@ export const REPORT_CATALOG: ReportDef[] = [
         kpi('totalCost', 'Total cost', k.totalCost, 'EUR'),
         kpi('grossProfit', 'Gross profit', k.grossProfit, 'EUR', r.trends.grossProfit),
         kpi('grossMargin', 'Gross margin', k.grossMargin, '%', r.trends.grossMargin),
+        kpi('grossContribution', 'Gross contribution', (k as any).grossContribution, 'EUR'),
+        kpi('operatingProfit', 'Operating profit', (k as any).operatingProfit, 'EUR'),
+        kpi('operatingMargin', 'Operating margin', (k as any).operatingMargin, '%'),
+        kpi('netProfit', 'Net profit', (k as any).netProfit, 'EUR'),
+        kpi('cashBalance', 'Cash balance', (k as any).cashBalance, 'EUR'),
         kpi('revenuePerKm', 'Revenue / km', k.revenuePerKm, 'EUR/km'),
         kpi('costPerKm', 'Cost / km', k.costPerKm, 'EUR/km'),
         kpi('profitPerKm', 'Profit / km', k.profitPerKm, 'EUR/km'),
@@ -267,6 +272,16 @@ export const REPORT_CATALOG: ReportDef[] = [
         kpi('collectionRate', 'Collection rate', k.collectionRate, '%'),
       ];
       const tables: ReportTable[] = [
+        {
+          name: 'Profit & loss by period',
+          columns: [
+            txt('label', 'Period'), eu('revenue', 'Revenue'), eu('cost', 'Cost'),
+            eu('profit', 'Gross profit'), pct('margin', 'Margin'),
+          ],
+          rows: (r.series || []).map((s: any) => ({
+            label: s.label, revenue: s.revenue, cost: s.cost, profit: s.profit, margin: s.margin,
+          })),
+        },
         {
           name: 'Cost breakdown',
           columns: [
@@ -857,6 +872,52 @@ export const REPORT_CATALOG: ReportDef[] = [
   },
 
   {
+    key: 'cost_per_km',
+    name: 'Cost per Km & Fleet Cost',
+    description: 'Cost, revenue and profit per kilometre for every vehicle, from the central cost model.',
+    section: 'financial',
+    roles: [UserRole.ADMIN],
+    async build(service, f, user) {
+      const r = await service.getFinancial(f, user);
+      const k = r.kpis;
+      const vehicles: any[] = (r.profitability?.vehicles || []).map((v: any) => ({
+        ...v,
+        profitPerKm: v.km > 0 ? Math.round((v.profit / v.km) * 100) / 100 : null,
+      }));
+      const kpis: ReportKpi[] = [
+        kpi('fleetOperatingCost', 'Fleet operating cost', (k as any).fleetOperatingCost, 'EUR'),
+        kpi('averageCostPerKm', 'Average cost / km', (k as any).averageCostPerKm, 'EUR/km'),
+        kpi('costPerKm', 'Total cost / km', k.costPerKm, 'EUR/km'),
+        kpi('revenuePerKm', 'Revenue / km', k.revenuePerKm, 'EUR/km'),
+        kpi('profitPerKm', 'Profit / km', k.profitPerKm, 'EUR/km'),
+      ];
+      const tables: ReportTable[] = [
+        {
+          name: 'Cost per vehicle',
+          columns: [
+            txt('name', 'Vehicle'), num('trips', 'Trips'), num('km', 'Km'),
+            eu('revenue', 'Revenue'), eu('cost', 'Cost'), eu('costPerKm', 'Cost / km'),
+            eu('revenuePerKm', 'Revenue / km'), eu('profitPerKm', 'Profit / km'),
+          ],
+          rows: vehicles,
+        },
+      ];
+      const charts: ReportChart[] = [
+        {
+          key: 'costPerKmByVehicle',
+          title: 'Cost per km by vehicle',
+          kind: 'bar',
+          labels: vehicles.slice(0, 15).map((v: any) => String(v.name)),
+          series: [{ name: 'Cost / km', values: vehicles.slice(0, 15).map((v: any) => v.costPerKm || 0), color: '#ff9100' }],
+        },
+      ];
+      const p = await payload(service, f, user, this, r.meta.period, kpis, tables);
+      p.charts = charts;
+      return p;
+    },
+  },
+
+  {
     key: 'kpi_methodology',
     name: 'KPI Methodology',
     description: 'The definition and source of every dashboard KPI (support/reference document).',
@@ -894,7 +955,7 @@ export function getReportDef(key: string): ReportDef | undefined {
 const ROLE_REPORT_ACCESS: Record<string, string[]> = {
   manager: ['executive_overview', 'fleet_performance', 'driver_performance', 'customer_service_performance', 'exceptions', 'kpi_methodology'],
   fleet_manager: ['executive_overview', 'fleet_performance', 'driver_performance', 'exceptions', 'kpi_methodology'],
-  accountant: ['financial_position', 'customer_profitability', 'route_profitability', 'carrier_costs', 'receivables_aging', 'payables', 'cashflow', 'kpi_methodology'],
+  accountant: ['financial_position', 'cost_per_km', 'customer_profitability', 'route_profitability', 'carrier_costs', 'receivables_aging', 'payables', 'cashflow', 'kpi_methodology'],
   payroll_officer: ['driver_performance', 'kpi_methodology'],
   compliance: ['executive_overview', 'fleet_performance', 'driver_performance', 'exceptions', 'kpi_methodology'],
   customer_service: ['executive_overview', 'customer_service_performance', 'exceptions', 'kpi_methodology'],

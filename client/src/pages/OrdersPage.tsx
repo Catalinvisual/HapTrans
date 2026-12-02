@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Search, MapPin, FileText, Trash2, Box, Pencil, Activity, Copy, FilterX, Coins, Boxes, BadgeEuro, ArrowRight, Flag, Phone, Navigation, Sparkles } from 'lucide-react';
+import { Plus, Search, MapPin, FileText, Trash2, Box, Pencil, Activity, Copy, FilterX, Coins, Boxes, BadgeEuro, ArrowRight, Flag, Phone, Navigation, Sparkles, Calculator } from 'lucide-react';
 
 const WebsiteQuotesPage = lazy(() => import('./WebsiteQuotesPage'));
 import { orderIsAdr } from '../lib/adrDetect';
@@ -8,6 +8,9 @@ import { normalizeTransportType } from '../lib/transportType';
 import api from '../lib/api';
 import { useShortcuts } from '../hooks/useShortcuts';
 import OrderWizard from '../components/orders/OrderWizard';
+import type { OrderWizardPrefill } from '../components/orders/OrderWizard';
+import QuickQuoteCalculator from '../components/orders/QuickQuoteCalculator';
+import { useQuickCalcT } from '../lib/quickCalcI18n';
 import OrderDetailDrawer from '../components/orders/OrderDetailDrawer';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
 import ConfirmModal from '../components/ConfirmModal';
@@ -77,10 +80,13 @@ function sortValue(o: any, key: string): any {
 
 export default function OrdersPage() {
   const { t, i18n } = useTranslation();
+  const tQuick = useQuickCalcT();
   const lang = (i18n.language || 'en').slice(0, 2);
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const [searchParams] = useSearchParams();
+  const [quickCalcOpen, setQuickCalcOpen] = useState(false);
+  const [quickPrefill, setQuickPrefill] = useState<OrderWizardPrefill | null>(null);
   // "New transport" from the planning board lands here with ?new=1; the wizard
   // opens on arrival instead of a dead /orders/new route that 404s.
   useEffect(() => {
@@ -701,6 +707,14 @@ return (
               >
                 <ExcelIcon className="w-8 h-8" />
               </button>
+              <button
+                type="button"
+                onClick={() => setQuickCalcOpen(true)}
+                className="btn-secondary py-1.5 px-2.5 flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap"
+                title={tQuick('hint')}
+              >
+                <Calculator className="w-3.5 h-3.5" />{tQuick('quick_calc')}
+              </button>
               <button onClick={handleCreate} className="btn-primary py-1.5 px-2.5 flex items-center gap-1.5 text-xs font-semibold shadow-md shadow-primary/20 whitespace-nowrap"><Plus className="w-3.5 h-3.5" />{t('addOrder', 'Create Order')}</button>
             </div>
           </div>
@@ -754,7 +768,25 @@ return (
         type="danger"
       />
 
-      <OrderWizard isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} orderId={selectedOrderId || undefined} onSaved={() => { fetchOrders(); setDrawerOrderId(selectedOrderId); setActiveTab('overview'); }} onStopsAdvanced={fetchOrders} />
+      <QuickQuoteCalculator
+        isOpen={quickCalcOpen}
+        onClose={() => setQuickCalcOpen(false)}
+        onPrefill={(p) => {
+          setQuickCalcOpen(false);
+          setSelectedOrderId(null);
+          setQuickPrefill(p);
+          setIsModalOpen(true);
+        }}
+      />
+
+      <OrderWizard
+        isOpen={isModalOpen}
+        onClose={() => { setIsModalOpen(false); setQuickPrefill(null); }}
+        orderId={selectedOrderId || undefined}
+        prefill={quickPrefill}
+        onSaved={() => { fetchOrders(); setDrawerOrderId(selectedOrderId); setActiveTab('overview'); }}
+        onStopsAdvanced={fetchOrders}
+      />
 
       <ConfirmDeleteModal isOpen={deleteModalOpen} onClose={() => { setDeleteModalOpen(false); setOrderToDelete(null); }} onConfirm={confirmDelete} />
       <ConfirmModal
