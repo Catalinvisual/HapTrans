@@ -19,6 +19,8 @@ export default function AddressAutocomplete({ value, onChange, placeholder, clas
   const [loading, setLoading] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  // Ignore answers that arrive after a newer keystroke asked for others.
+  const requestId = useRef(0);
 
   useEffect(() => {
     setQuery(value || '');
@@ -35,24 +37,45 @@ export default function AddressAutocomplete({ value, onChange, placeholder, clas
   }, []);
 
   const fetchSuggestions = async (searchText: string) => {
-    if (!searchText || searchText.length < 3) {
+    const text = searchText.trim();
+    if (text.length < 3) {
       setSuggestions([]);
       setIsOpen(false);
       return;
     }
+    const id = ++requestId.current;
     setLoading(true);
+
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL || 'https://haptrans-production.up.railway.app/api').replace(/\/+$/, '');
+    // The same-origin proxy works on every deployed domain (no CORS allowlist
+    // or build-time API URL needed); the direct call stays as a fallback for
+    // setups that serve this site without a Node server.
+    const endpoints = [
+      `/api/autocomplete?q=${encodeURIComponent(text)}`,
+      `${apiUrl}/routing-public/autocomplete?q=${encodeURIComponent(text)}`,
+    ];
+
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://haptrans-production.up.railway.app/api';
-      const res = await fetch(`${apiUrl}/routing-public/autocomplete?q=${encodeURIComponent(searchText)}`);
-      if (res.ok) {
-        const data = await res.json();
-        setSuggestions(data || []);
-        setIsOpen(true);
+      for (const url of endpoints) {
+        try {
+          const res = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (id !== requestId.current) return;
+          const items = Array.isArray(data) ? data : [];
+          setSuggestions(items);
+          setIsOpen(items.length > 0);
+          return;
+        } catch {
+          /* try the next endpoint */
+        }
       }
-    } catch (e) {
-      console.error('Autocomplete error', e);
+      if (id === requestId.current) {
+        setSuggestions([]);
+        setIsOpen(false);
+      }
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   };
 
