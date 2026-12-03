@@ -51,6 +51,7 @@ import { PdfArchivingModule } from './archiving/pdf-archiving.module';
 import { AdrModule } from './adr/adr.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { EmissionsModule } from './emissions/emissions.module';
+import { PricingModule } from './pricing/pricing.module';
 
 @Module({
   imports: [
@@ -128,6 +129,7 @@ import { EmissionsModule } from './emissions/emissions.module';
     AdrModule,
     AgendaModule,
     EmissionsModule,
+    PricingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

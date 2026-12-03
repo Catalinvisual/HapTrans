@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { UsersService } from './users/users.service';
 import { RoutingService } from './routing/routing.service';
+import { PricingService } from './pricing/pricing.service';
 
 describe('AppController', () => {
   let appController: AppController;
@@ -16,6 +17,7 @@ describe('AppController', () => {
         { provide: EntityManager, useValue: {} },
         { provide: UsersService, useValue: {} },
         { provide: RoutingService, useValue: {} },
+        PricingService,
       ],
     }).compile();
 
