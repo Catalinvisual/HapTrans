@@ -5,6 +5,7 @@ import { AppService } from './app.service';
 import { UsersService } from './users/users.service';
 import { RoutingService } from './routing/routing.service';
 import { PricingService } from './pricing/pricing.service';
+import { PricingRulesService } from './pricing/pricing-rules.service';
 
 describe('AppController', () => {
   let appController: AppController;
@@ -18,6 +19,7 @@ describe('AppController', () => {
         { provide: UsersService, useValue: {} },
         { provide: RoutingService, useValue: {} },
         PricingService,
+        { provide: PricingRulesService, useValue: {} },
       ],
     }).compile();
 

@@ -53,6 +53,12 @@ export class PricingService {
     distanceKm: number,
     body: any,
     fleetCostPerKm: number | null = null,
+    rulesMeta?: {
+      version?: string;
+      source?: string;
+      disabled?: string[];
+      unconfigured?: string[];
+    },
   ) {
     const dist = Number(distanceKm) || 0;
     const weight = Number(body?.weightKg) || 5000;
@@ -64,25 +70,36 @@ export class PricingService {
     const mode: TransportMode = resolvedMode.mode;
 
     // ------------------------------------------------------------------ rates
-    // `minPricePerKm` is the historical name of the COMMERCIAL RATE per km
-    // (1.30 €/km), not a floor. The real €/km floor is `minPricePerKmFloor`
-    // and stays disabled while it is not configured, otherwise it would cancel
-    // the groupage volume discount.
-    const baseRatePerKm = Number(settings?.minPricePerKm) || 1.30;
+    // Every rate comes from the resolved pricing rules; the engine holds no
+    // defaults of its own. A required rule that is missing stops the price
+    // instead of silently becoming zero.
+    const baseRatePerKm = Number(settings?.minPricePerKm);
+    const marginSetting = Number(settings?.profitMarginPercent);
+    const missingRequired: string[] = [];
+    if (!Number.isFinite(baseRatePerKm) || baseRatePerKm <= 0) missingRequired.push('base_rate_per_km');
+    if (!Number.isFinite(marginSetting)) missingRequired.push('default_margin_pct');
+    if (missingRequired.length) {
+      return {
+        success: false,
+        error: 'pricing_rules_incomplete',
+        missingRules: missingRequired,
+        rules: rulesMeta ?? null,
+      };
+    }
     const minPricePerKmFloor = Number(settings?.minPricePerKmFloor) > 0
       ? Number(settings.minPricePerKmFloor)
       : null;
     const minTripPrice = Number(settings?.minTripPrice) > 0 ? Number(settings.minTripPrice) : null;
-    const fuelSurchargePercent = Number(settings?.fuelSurchargePercent) || 0;
-    const weightSurchargePercent = Number(settings?.weightSurchargePercent) || 0;
-    const weightThresholdKg = Number(settings?.weightThresholdKg) || 20000;
-    const handlingFee = Number(settings?.handlingFee) || 0;
+    const fuelSurchargePercent = Number(settings?.fuelSurchargePercent) > 0 ? Number(settings.fuelSurchargePercent) : 0;
+    const weightSurchargePercent = Number(settings?.weightSurchargePercent) > 0 ? Number(settings.weightSurchargePercent) : 0;
+    const weightThresholdKg = Number(settings?.weightThresholdKg) > 0 ? Number(settings.weightThresholdKg) : null;
+    const handlingFee = Number(settings?.handlingFee) > 0 ? Number(settings.handlingFee) : 0;
 
     const requestedMargin = body?.profitMarginPercent;
     const requestedMarginPercent =
       requestedMargin !== undefined && requestedMargin !== null && Number.isFinite(Number(requestedMargin))
         ? Math.max(0, Number(requestedMargin))
-        : (has(settings?.profitMarginPercent) ? Number(settings.profitMarginPercent) : 15);
+        : marginSetting;
     // The margin is capped at 95% because the formula divides by (1 − margin).
     // The cap is never silent: the requested value and the applied value are
     // both returned, with a warning the UI can show.
@@ -106,7 +123,7 @@ export class PricingService {
     const volumeEffect = MONEY(transport - transportBase);
 
     // --------------------------------------------------- 2. weight surcharge
-    const weightSurcharge = weight > weightThresholdKg
+    const weightSurcharge = weightThresholdKg !== null && weight > weightThresholdKg
       ? MONEY(transport * (weightSurchargePercent / 100))
       : 0;
 
@@ -231,6 +248,14 @@ export class PricingService {
       // This endpoint prices from the commercial tariff; it is not a complete
       // trip cost calculation. Callers must not present it as one.
       costComplete: false,
+      rules: rulesMeta
+        ? {
+          version: rulesMeta.version ?? null,
+          source: rulesMeta.source ?? null,
+          disabled: rulesMeta.disabled ?? [],
+          unconfigured: rulesMeta.unconfigured ?? [],
+        }
+        : null,
       warnings: [
         ...(resolvedMode.inferred ? ['transport_mode_inferred'] : []),
         ...(marginCap ? ['margin_capped'] : []),
@@ -281,25 +306,28 @@ export class PricingService {
   }
 
   private palletFactor(settings: any, pallets: number): { band: string; multiplier: number } {
-    const read = (value: any, fallback: number) => {
+    const read = (value: any): number | null => {
       const n = Number(value);
-      if (!Number.isFinite(n) || n <= 0) return fallback;
+      if (!Number.isFinite(n) || n <= 0) return null;
       // Settings may store percentages (60) or multipliers (0.6).
       return n > 2 ? n / 100 : n;
     };
-    const small = read(settings?.palletFactorSmall, 0.6);
-    const medium = read(settings?.palletFactorMedium, 0.85);
-    const full = read(settings?.palletFactorFull, 1);
-    if (pallets <= 5) return { band: '0-5', multiplier: small };
-    if (pallets <= 15) return { band: '6-15', multiplier: medium };
-    return { band: '16-33', multiplier: full };
+    const small = read(settings?.palletFactorSmall);
+    const medium = read(settings?.palletFactorMedium);
+    const full = read(settings?.palletFactorFull);
+    // An unconfigured band applies no volume modifier (×1); the rule state is
+    // reported through `rules.unconfigured`, never as a zero price.
+    if (pallets <= 5) return { band: '0-5', multiplier: small ?? 1 };
+    if (pallets <= 15) return { band: '6-15', multiplier: medium ?? 1 };
+    return { band: '16-33', multiplier: full ?? 1 };
   }
 
   private handlingApplies(settings: any, mode: TransportMode): boolean {
     const raw = settings?.handlingAppliesTo;
+    if (!has(raw)) return false; // unconfigured: no handling, reported by rules state
     const appliesTo: string[] = Array.isArray(raw)
       ? raw.map((v: any) => String(v))
-      : has(raw) ? [String(raw)] : ['groupage'];
+      : String(raw).split(',').map((v) => v.trim()).filter(Boolean);
     if (appliesTo.includes('all')) return true;
     return appliesTo.includes(mode);
   }

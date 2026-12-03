@@ -5,61 +5,14 @@ import { useAuthStore } from '../store/authStore';
 import { canSection } from '../lib/navPermissions';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
-import { Save, Building2, User, Server, Upload, X, ImageIcon, Calculator, RefreshCw } from 'lucide-react';
+import { Save, Building2, User, Server, Upload, X, ImageIcon, RefreshCw } from 'lucide-react';
 
 const TelematicsPage = lazy(() => import('./TelematicsPage'));
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { useSettingsStore } from '../store/settingsStore';
 import type { CompanySettings } from '../store/settingsStore';
 import { saveCompanySettings } from '../store/settingsStore';
-import PalletIcon from '../components/icons/PalletIcon';
-import WeightKgIcon from '../components/icons/WeightKgIcon';
-const PriceInput = ({
-  value,
-  onChange,
-  className,
-  placeholder
-}: {
-  value: number;
-  onChange: (v: number) => void;
-  className?: string;
-  placeholder?: string;
-}) => {
-  const [localValue, setLocalValue] = useState(value?.toString() || '');
-  useEffect(() => {
-    const currentNum = parseFloat(localValue.replace(',', '.'));
-    if (isNaN(currentNum) || currentNum !== value) {
-      setLocalValue(value?.toString() || '');
-    }
-  }, [value]);
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let val = e.target.value;
-    val = val.replace(/[^0-9.,]/g, '');
-    let normalized = val.replace(',', '.');
-    const parts = normalized.split('.');
-    if (parts.length > 2) {
-      normalized = parts[0] + '.' + parts.slice(1).join('');
-      val = normalized;
-    }
-    setLocalValue(val);
-    if (normalized === '' || normalized === '.') {
-      onChange(0);
-    } else if (!normalized.endsWith('.')) {
-      const parsed = parseFloat(normalized);
-      if (!isNaN(parsed)) {
-        onChange(parsed);
-      }
-    }
-  };
-  const handleBlur = () => {
-    let normalized = localValue.replace(',', '.');
-    let finalVal = parseFloat(normalized);
-    if (isNaN(finalVal)) finalVal = 0;
-    setLocalValue(finalVal.toString());
-    onChange(finalVal);
-  };
-  return <input type="text" inputMode="decimal" className={className} value={localValue} onChange={handleChange} onBlur={handleBlur} placeholder={placeholder} />;
-};
+import PricingRulesSettings from '../components/settings/PricingRulesSettings';
 export default function SettingsPage() {
   const {
     t,
@@ -89,25 +42,6 @@ export default function SettingsPage() {
   const [formData, setFormData] = useState(company);
   const [logoPreview, setLogoPreview] = useState<string>(company.logo || '');
   const logoInputRef = useRef<HTMLInputElement>(null);
-  const [tariffs, setTariffs] = useState({
-    minPricePerKm: 1.30,
-    minTripPrice: 250,
-    fuelSurchargePercent: 8,
-    profitMarginPercent: 15,
-    handlingFee: 50,
-    weightSurchargePercent: 8,
-    weightThresholdKg: 20000,
-    palletFactorSmall: 60,
-    palletFactorMedium: 85,
-    palletFactorFull: 100,
-    adrSurchargeFee: 100,
-    frigoSurchargeFee: 120,
-    urgentSurchargeFee: 150,
-    tailLiftSurchargeFee: 60,
-    nightSurchargeFee: 80,
-    weekendSurchargeFee: 150,
-    holidaySurchargeFee: 200
-  });
   const [searchParams, setSearchParams] = useSearchParams();
   // "settings" grants the general settings tabs; "telematics" grants only the
   // Telematics & Integrations tab. They are independent permissions so a user
@@ -132,7 +66,6 @@ export default function SettingsPage() {
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const snapshotRef = useRef<{
     company: any;
-    tariffs: any;
   } | null>(null);
   
   useEffect(() => {
@@ -144,28 +77,10 @@ export default function SettingsPage() {
         snapshotRef.current = {
           company: {
             ...res.data
-          },
-          tariffs: snapshotRef.current?.tariffs || tariffs
+          }
         };
       }
     }).catch(e => console.error('Failed to load company settings from server', e));
-    api.get('/public/tariff-settings').then(res => {
-      if (res.data && Object.keys(res.data).length > 0) {
-        const data = {
-          ...res.data
-        };
-        if (data.palletFactorSmall <= 2) data.palletFactorSmall = Math.round(data.palletFactorSmall * 100);
-        if (data.palletFactorMedium <= 2) data.palletFactorMedium = Math.round(data.palletFactorMedium * 100);
-        if (data.palletFactorFull <= 2) data.palletFactorFull = Math.round(data.palletFactorFull * 100);
-        setTariffs(data);
-        snapshotRef.current = {
-          tariffs: {
-            ...data
-          },
-          company: snapshotRef.current?.company || formData
-        };
-      }
-    }).catch(e => console.error('Failed to load tariff settings from server', e));
   }, []);
   useEffect(() => {
     const apiBase = import.meta.env.VITE_API_URL || 'https://haptrans-production.up.railway.app/api';
@@ -240,18 +155,10 @@ export default function SettingsPage() {
       } catch (e) {
         console.error('Failed to sync company settings to backend', e);
       }
-      try {
-        await api.post('/settings/tariffs', tariffs);
-      } catch (e) {
-        console.error('Failed to sync tariff settings to backend', e);
-      }
       snapshotRef.current = {
         company: {
           ...finalCompany
         },
-        tariffs: {
-          ...tariffs
-        }
       };
       toast.success(t('settingsSaved') || 'Settings saved successfully!');
     } catch (err: any) {
@@ -266,9 +173,6 @@ export default function SettingsPage() {
       };
       delete savedCompany.error;
       setFormData(savedCompany);
-      setTariffs({
-        ...snapshotRef.current.tariffs
-      });
       if (savedCompany.logo) setLogoPreview(savedCompany.logo);
     }
     setName(user?.name || '');
@@ -277,9 +181,8 @@ export default function SettingsPage() {
   };
   const snapshot = snapshotRef.current;
   const companyDirty = !!snapshot && JSON.stringify({ ...formData, error: undefined }) !== JSON.stringify({ ...snapshot.company, error: undefined });
-  const tariffsDirty = !!snapshot && JSON.stringify(tariffs) !== JSON.stringify(snapshot.tariffs);
   const profileDirty = name !== (user?.name || '') || email !== (user?.email || '') || newPassword !== '';
-  const dirty = companyDirty || tariffsDirty || profileDirty;
+  const dirty = companyDirty || profileDirty;
 
   const companyFields: Array<{
     key: keyof CompanySettings;
@@ -329,12 +232,6 @@ export default function SettingsPage() {
   ];
   const apiBase = import.meta.env.VITE_API_URL || 'https://haptrans-production.up.railway.app/api';
   const wsBase = import.meta.env.VITE_WS_URL || 'http://localhost:3001';
-
-  const tariffLabel = (emoji: React.ReactNode, en: string, ro: string, nl: string, de: string, fr: string, pl: string, es: string) => (
-    <label className="label font-bold text-xs flex items-center gap-1.5 text-text">
-      {emoji} {getLabel(en, ro, nl, de, fr, pl, es)}
-    </label>
-  );
 
   if (!canGeneralSettings && !showTelematicsTab) {
     return <div className="max-w-3xl">
@@ -436,190 +333,7 @@ export default function SettingsPage() {
         </div>
       </div>}
 
-      {activeTab === 'tariffs' && <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-5">
-        <div className="flex items-center gap-2 border-b border-border pb-3">
-          <Calculator className="w-4 h-4 text-primary" />
-          <div>
-            <h3 className="font-semibold text-[15px] text-primary">
-              {getLabel("Smart Tariffs & Calculator Engine", "Tarife & Calculator Engine", "Tarieven & Calculator Engine", "Tarife & Rechner-Engine", "Tarifs & Moteur de calcul", "Taryfy i silnik kalkulatora", "Tarifas y motor de cálculo")}
-            </h3>
-            <p className="text-xs text-text-secondary">
-              {getLabel("Configure the pricing rules and modifiers used by the system and website calculator.", "Configurează regulile de preț folosite de sistem și calculatorul web.", "Configureer de prijsregels die door het systeem en de websitecalculator worden gebruikt.", "Konfigurieren Sie die Preisregeln für das System und den Website-Rechner.", "Configurez les règles de tarification utilisées par le système et le calculateur web.", "Skonfiguruj zasady wyceny używane przez system i kalkulator internetowy.", "Configure las reglas de precios y modificadores utilizados por el sistema y la calculadora web.")}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="space-y-1">
-            {tariffLabel("📏", "Min price per km", "Preț minim pe km", "Min. prijs per km", "Min. Preis pro km", "Prix min par km", "Min. cena za km", "Precio mín. por km")}
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-primary font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text" value={tariffs.minPricePerKm} onChange={val => setTariffs(prev => ({
-                ...prev,
-                minPricePerKm: val
-              }))} />
-              <span className="absolute right-2 bg-primary/10 text-primary font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-primary/20">€/km</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel("🎯", "Minimum trip price", "Preț minim per cursă", "Minimale ritprijs", "Mindestfahrtpreis", "Prix min du trajet", "Minimalna cena trasy", "Precio mínimo por viaje")}
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-primary font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text" value={tariffs.minTripPrice} onChange={val => setTariffs(prev => ({
-                ...prev,
-                minTripPrice: val
-              }))} />
-              <span className="absolute right-2 bg-primary/10 text-primary font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-primary/20">{t("jsx_eUR")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel("🧰", "Handling fee", "Cost manipulare", "Afhandelingskosten", "Bearbeitungsgebühr", "Frais de manutention", "Opłata operacyjna", "Tasa de manipulación")}
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-primary font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text" value={tariffs.handlingFee} onChange={val => setTariffs(prev => ({
-                ...prev,
-                handlingFee: val
-              }))} />
-              <span className="absolute right-2 bg-primary/10 text-primary font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-primary/20">{t("jsx_eUR")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel("⛽", "Fuel surcharge", "Supliment combustibil", "Brandstoftoeslag", "Treibstoffzuschlag", "Surcharge carburant", "Dopłata paliwowa", "Recargo por combustible")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-20 font-bold text-text" value={tariffs.fuelSurchargePercent} onChange={val => setTariffs(prev => ({
-                ...prev,
-                fuelSurchargePercent: val
-              }))} />
-              <span className="absolute right-2 bg-amber-500/10 text-amber-700 font-extrabold text-[11px] px-2.5 py-1 rounded-md select-none pointer-events-none border border-amber-500/20">{t("jsx_PROCENT")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel("📈", "Profit margin", "Marjă de profit", "Winstmarge", "Gewinnmarge", "Marge bénéficiaire", "Marża zysku", "Margen de beneficio")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-20 font-bold text-text" value={tariffs.profitMarginPercent} onChange={val => setTariffs(prev => ({
-                ...prev,
-                profitMarginPercent: val
-              }))} />
-              <span className="absolute right-2 bg-emerald-500/10 text-emerald-700 font-extrabold text-[11px] px-2.5 py-1 rounded-md select-none pointer-events-none border border-emerald-500/20">{t("jsx_PROCENT")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel(<WeightKgIcon className="w-4 h-4" />, "Weight surcharge", "Spor de greutate", "Gewichtstoeslag", "Gewichtszuschlag", "Surcharge de poids", "Dopłata za wagę", "Recargo por peso")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-20 font-bold text-text" value={tariffs.weightSurchargePercent} onChange={val => setTariffs(prev => ({
-                ...prev,
-                weightSurchargePercent: val
-              }))} />
-              <span className="absolute right-2 bg-blue-500/10 text-blue-700 font-extrabold text-[11px] px-2.5 py-1 rounded-md select-none pointer-events-none border border-blue-500/20">{t("jsx_PROCENT")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel(<WeightKgIcon className="w-4 h-4" />, "Weight threshold", "Prag de greutate", "Gewichtsdrempel", "Gewichtsgrenze", "Seuil de poids", "Próg wagi", "Umbral de peso")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-16 font-bold text-text" value={tariffs.weightThresholdKg} onChange={val => setTariffs(prev => ({
-                ...prev,
-                weightThresholdKg: val
-              }))} />
-              <span className="absolute right-2 bg-surface text-text-secondary font-extrabold text-[11px] px-3 py-1 rounded-md select-none pointer-events-none border border-border flex items-center gap-1"><WeightKgIcon className="w-3.5 h-3.5" />KG</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel(<PalletIcon className="w-4 h-4" />, "0-5 pallets modifier", "Modificator Tarif (0-5 Paleți)", "0-5 pallets tarief modifier", "0-5 Paletten Modifikator", "Modificateur tarif 0-5 palettes", "Mnożnik stawki 0-5 palet", "Modificador tarifa 0-5 palets")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-20 font-bold text-text" placeholder="60" value={tariffs.palletFactorSmall} onChange={val => setTariffs(prev => ({
-                ...prev,
-                palletFactorSmall: val
-              }))} />
-              <span className="absolute right-2 bg-orange-500/10 text-orange-700 font-extrabold text-[11px] px-2.5 py-1 rounded-md select-none pointer-events-none border border-orange-500/20">{t("jsx_PROCENT")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel(<PalletIcon className="w-4 h-4" />, "6-15 pallets modifier", "Modificator Tarif (6-15 Paleți)", "6-15 pallets tarief modifier", "6-15 Paletten Modifikator", "Modificateur tarif 6-15 palettes", "Mnożnik stawki 6-15 palet", "Modificador tarifa 6-15 palets")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-20 font-bold text-text" placeholder="85" value={tariffs.palletFactorMedium} onChange={val => setTariffs(prev => ({
-                ...prev,
-                palletFactorMedium: val
-              }))} />
-              <span className="absolute right-2 bg-orange-500/10 text-orange-700 font-extrabold text-[11px] px-2.5 py-1 rounded-md select-none pointer-events-none border border-orange-500/20">{t("jsx_PROCENT")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            {tariffLabel(<PalletIcon className="w-4 h-4" />, "16-33 pallets modifier", "Modificator Tarif (16-33 Paleți)", "16-33 pallets tarief modifier", "16-33 Paletten Modifikator", "Modificateur tarif 16-33 palettes", "Mnożnik stawki 16-33 palet", "Modificador tarifa 16-33 palets")}
-            <div className="relative flex items-center">
-              <PriceInput className="input text-sm pr-20 font-bold text-text" placeholder="100" value={tariffs.palletFactorFull} onChange={val => setTariffs(prev => ({
-                ...prev,
-                palletFactorFull: val
-              }))} />
-              <span className="absolute right-2 bg-orange-500/10 text-orange-700 font-extrabold text-[11px] px-2.5 py-1 rounded-md select-none pointer-events-none border border-orange-500/20">{t("jsx_PROCENT")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="label font-bold text-xs text-amber-700 flex items-center gap-1.5">
-              ⚠️ {getLabel("ADR Surcharge Fee", "Tarif Suplimentar ADR", "ADR Toeslag", "ADR Zuschlag", "Surcharge ADR", "Dopłata ADR", "Recargo por mercancía ADR")}
-            </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-amber-700 font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text border-amber-500/30 focus:border-amber-500" value={tariffs.adrSurchargeFee} onChange={val => setTariffs(prev => ({
-                ...prev,
-                adrSurchargeFee: val
-              }))} />
-              <span className="absolute right-2 bg-amber-500/10 text-amber-700 font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-amber-500/20">{t("jsx_eUR")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="label font-bold text-xs text-blue-700 flex items-center gap-1.5">
-              ❄️ {getLabel("Reefer Surcharge Fee", "Tarif Suplimentar Frigo", "Toeslag Koeltransport", "Zuschlag Kühltransport", "Surcharge Transport Frigorifique", "Dopłata za chłodnię", "Recargo transporte frigorífico")}
-            </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-blue-700 font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text border-blue-500/30 focus:border-blue-500" value={tariffs.frigoSurchargeFee} onChange={val => setTariffs(prev => ({
-                ...prev,
-                frigoSurchargeFee: val
-              }))} />
-              <span className="absolute right-2 bg-blue-500/10 text-blue-700 font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-blue-500/20">{t("jsx_eUR")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="label font-bold text-xs text-emerald-700 flex items-center gap-1.5">
-              ⚡ {getLabel("Express Surcharge Fee", "Tarif Transport Express", "Toeslag Spoedtransport", "Expresstransport-Zuschlag", "Surcharge Transport Express", "Dopłata za transport ekspresowy", "Recargo transporte exprés")}
-            </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-emerald-700 font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text border-emerald-500/30 focus:border-emerald-500" value={tariffs.urgentSurchargeFee} onChange={val => setTariffs(prev => ({
-                ...prev,
-                urgentSurchargeFee: val
-              }))} />
-              <span className="absolute right-2 bg-emerald-500/10 text-emerald-700 font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-emerald-500/20">{t("jsx_eUR")}</span>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="label font-bold text-xs text-purple-700 flex items-center gap-1.5">
-              🏗️ {getLabel("Tail-lift Surcharge Fee", "Tarif Suplimentar Lift", "Toeslag Laadklep", "Hebebühnenzuschlag", "Surcharge Hayon", "Dopłata za windę", "Recargo plataforma elevadora")}
-            </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3 text-purple-700 font-extrabold text-sm select-none pointer-events-none">€</span>
-              <PriceInput className="input text-sm pl-8 pr-14 font-bold text-text border-purple-500/30 focus:border-purple-500" value={tariffs.tailLiftSurchargeFee} onChange={val => setTariffs(prev => ({
-                ...prev,
-                tailLiftSurchargeFee: val
-              }))} />
-              <span className="absolute right-2 bg-purple-500/10 text-purple-700 font-extrabold text-[11px] px-2 py-1 rounded-md select-none pointer-events-none border border-purple-500/20">{t("jsx_eUR")}</span>
-            </div>
-          </div>
-        </div>
-      </div>}
+      {activeTab === 'tariffs' && <PricingRulesSettings />}
 
       {activeTab === 'profile' && <div className="bg-card border border-border rounded-2xl p-5 shadow-sm space-y-4">
         <div className="flex items-center gap-2 border-b border-border pb-3">

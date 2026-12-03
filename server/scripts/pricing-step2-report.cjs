@@ -85,7 +85,14 @@ if (mismatches) {
 const rows = [];
 for (const c of scenarios) {
   const before = legacyParts(c.settings, c.distanceKm, c.body, c.fleetCostPerKm);
-  const after = service.computeQuote(c.settings, c.distanceKm, c.body, c.fleetCostPerKm);
+  // The fixtures predate the handling rule; its documented default (groupage)
+  // is supplied explicitly, exactly like the pricing lock test does.
+  const after = service.computeQuote(
+    { ...c.settings, handlingAppliesTo: 'groupage' },
+    c.distanceKm,
+    c.body,
+    c.fleetCostPerKm,
+  );
 
   // Component contributions to the GROSS price, so they add up to the delta.
   const mOld = 1 - Math.min(95, before.margin) / 100;

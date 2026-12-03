@@ -7,7 +7,7 @@ import { UsersService } from './users/users.service';
 import { RoutingService } from './routing/routing.service';
 import { truckCostProfile } from './finance/cost-model';
 import { PricingService } from './pricing/pricing.service';
-import { defaultTariffSettings } from './pricing/pricing-settings';
+import { PricingRulesService } from './pricing/pricing-rules.service';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -19,6 +19,7 @@ export class AppController {
     private readonly usersService: UsersService,
     private readonly routingService: RoutingService,
     private readonly pricingService: PricingService,
+    private readonly pricingRules: PricingRulesService,
   ) {}
 
   @Get()
@@ -190,19 +191,33 @@ export class AppController {
   @Get('public/tariff-settings')
   async getTariffSettings() {
     try {
-      const res = await this.em.query('SELECT \"value\" FROM website_cms WHERE \"key\" = \'tariff_settings\'');
-      if (res.length > 0 && res[0].value) {
-        const raw = res[0].value;
-        return typeof raw === 'string' ? JSON.parse(raw) : raw;
-      }
-      // Defaults live in one place (pricing-settings.ts), shared by the engine
-      // and the settings screen.
-      return defaultTariffSettings();
+      // Resolved from the dated rules (or the stored legacy JSON as a fallback),
+      // so there is exactly one source of tariff values.
+      return await this.pricingRules.settingsFor();
     } catch {
       // Never return raw error text (it can contain SQL/schema details) on a
       // public endpoint.
       return {};
     }
+  }
+
+  /** Prices one trip from the rules in force today, with their version. */
+  private async priceWithRules(distanceKm: number, body: any) {
+    const resolved = await this.pricingRules.resolve();
+    if (resolved.missingRequired.length) {
+      return {
+        success: false,
+        error: 'pricing_rules_incomplete',
+        missingRules: resolved.missingRequired,
+      };
+    }
+    const fleetCostPerKm = await this.fleetCostPerKm();
+    return this.pricingService.computeQuote(resolved.settings, distanceKm, body, fleetCostPerKm, {
+      version: resolved.version,
+      source: resolved.source,
+      disabled: resolved.disabled,
+      unconfigured: resolved.unconfigured,
+    });
   }
 
   @Post('public/calculate-quote')
@@ -234,7 +249,6 @@ export class AppController {
         };
       }
 
-      const settings = await this.getTariffSettings();
       let dist = body.distanceKm || 500;
       
       // Calculate real distance if origin and destination are provided
@@ -251,8 +265,7 @@ export class AppController {
         console.error('Error calculating real distance in calculate-quote:', err);
       }
 
-      const fleetCostPerKm = await this.fleetCostPerKm();
-      return this.pricingService.computeQuote(settings, dist, body, fleetCostPerKm);
+      return this.priceWithRules(dist, body);
     } catch {
       return { success: false };
     }
@@ -269,9 +282,7 @@ export class AppController {
     if (!(distanceKm > 0)) {
       return { success: false, error: 'distanceKm' };
     }
-    const settings = await this.getTariffSettings();
-    const fleetCostPerKm = await this.fleetCostPerKm();
-    return this.pricingService.computeQuote(settings, distanceKm, body, fleetCostPerKm);
+    return this.priceWithRules(distanceKm, body);
   }
 
   /**

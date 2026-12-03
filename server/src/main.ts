@@ -266,6 +266,29 @@ async function preFlightDbFix(): Promise<void> {
     `).catch(() => {});
     await client.query(`CREATE INDEX IF NOT EXISTS "ix_driver_cost_rules_valid" ON "driver_cost_rules" ("validFrom", "validTo")`).catch(() => {});
 
+    // Dated commercial pricing rules (one row per key per validity period).
+    // The legacy `tariff_settings` JSON is migrated once at startup and stays
+    // untouched; offers keep the rule version they were calculated with.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "pricing_rules" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "companyId" uuid,
+        "key" character varying(64) NOT NULL,
+        "value" numeric(14,4),
+        "valueText" character varying(120),
+        "unit" character varying(16) NOT NULL,
+        "enabled" boolean NOT NULL DEFAULT true,
+        "validFrom" date NOT NULL,
+        "validTo" date,
+        "notes" text,
+        "createdAt" TIMESTAMP NOT NULL DEFAULT now(),
+        "updatedAt" TIMESTAMP NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_pricing_rules" PRIMARY KEY ("id")
+      )
+    `).catch(() => {});
+    await client.query(`CREATE INDEX IF NOT EXISTS "ix_pricing_rules_lookup" ON "pricing_rules" ("key", "validFrom", "validTo")`).catch(() => {});
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_pricing_rules_key_from" ON "pricing_rules" (COALESCE("companyId"::text, ''), "key", "validFrom")`).catch(() => {});
+
     // Dated FX rates: a historical transaction is never re-converted at today's rate.
     await client.query(`
       CREATE TABLE IF NOT EXISTS "fx_rates" (

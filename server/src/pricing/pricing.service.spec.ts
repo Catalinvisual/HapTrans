@@ -21,8 +21,11 @@ describe('PricingService — approved Step 2 prices', () => {
   for (const scenario of PRICING_STEP2) {
     it(`prices "${scenario.id}" as approved (${scenario.note})`, () => {
       const baseline = PRICING_BASELINE.find((b) => b.id === scenario.id)!;
+      // The pre-Step-4 fixtures predate the handling rule; its documented
+      // default (groupage) is an input, not a new price.
+      const settings = { ...baseline.settings, handlingAppliesTo: 'groupage' };
       const result = service.computeQuote(
-        baseline.settings,
+        settings,
         baseline.distanceKm,
         baseline.body,
         baseline.fleetCostPerKm,

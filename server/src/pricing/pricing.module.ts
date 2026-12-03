@@ -1,13 +1,18 @@
 import { Module } from '@nestjs/common';
 import { PricingService } from './pricing.service';
+import { PricingRulesService } from './pricing-rules.service';
+import { PricingController } from './pricing.controller';
 
 /**
- * Pricing Engine module. No database access: the caller supplies the resolved
- * tariff settings and the fleet cost per kilometre, which keeps the formula
- * pure and testable.
+ * Pricing Engine module.
+ *
+ * `PricingService` is pure (no database): it prices a trip from the rules it is
+ * given. `PricingRulesService` is the only component that reads the dated rules
+ * from the database and the only one that migrates the legacy tariff JSON.
  */
 @Module({
-  providers: [PricingService],
-  exports: [PricingService],
+  controllers: [PricingController],
+  providers: [PricingService, PricingRulesService],
+  exports: [PricingService, PricingRulesService],
 })
 export class PricingModule {}
