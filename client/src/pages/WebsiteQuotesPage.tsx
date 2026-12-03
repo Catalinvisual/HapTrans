@@ -390,6 +390,8 @@ const WebsiteQuotesPage = () => {
   // Server price + frozen-version payload, per quote. The amount shown in the
   // form always comes from the Pricing Engine, never from a browser formula.
   const [calculated, setCalculated] = useState<Record<string, any>>({});
+  // Reason is mandatory when the dispatcher deviates from the calculated price.
+  const [adjustReasons, setAdjustReasons] = useState<Record<string, string>>({});
   const {
     t,
     i18n
@@ -428,22 +430,40 @@ const WebsiteQuotesPage = () => {
   };
 
   const createVersion = async (quote: QuoteRequest) => {
+    const server = calculated[quote.id];
+    if (!server?.versionPayload) {
+      toast.error(qv('qv_calc_required'));
+      return;
+    }
+    const base = Number(server.net);
+    const entered = versionForm.amount === '' ? base : Number(versionForm.amount);
+    if (!Number.isFinite(entered) || entered <= 0) {
+      toast.error(qv('qv_error'));
+      return;
+    }
+    const changed = Math.abs(entered - base) > 0.005;
+    const reason = String(adjustReasons[quote.id] || '').trim();
+    if (changed && reason.length < 3) {
+      toast.error(qv('qv_adjust_reason'));
+      return;
+    }
     setVersionBusy(true);
     try {
-      const server = calculated[quote.id];
-      const payload = server?.versionPayload;
+      const payload = server.versionPayload;
       await api.post(`/quotes/${quote.id}/versions`, {
-        ...(payload || {}),
-        totalAmount: versionForm.amount === '' ? null : Number(versionForm.amount),
-        price: versionForm.amount === '' ? undefined : { net: Number(versionForm.amount) },
-        currency: versionForm.currency || payload?.currency || 'EUR',
-        validUntil: versionForm.validUntil || payload?.validUntil || null,
+        ...payload,
+        totalAmount: entered,
+        price: { net: entered },
+        adjustment: changed ? { baseValue: base, newValue: entered, reason } : undefined,
+        currency: versionForm.currency || payload.currency || 'EUR',
+        validUntil: versionForm.validUntil || payload.validUntil || null,
         terms: versionForm.terms || null,
-        vatCountry: versionForm.vatCountry || payload?.vatCountry || null,
+        vatCountry: versionForm.vatCountry || payload.vatCountry || null,
       });
       toast.success(qv('qv_created'));
       setVersionForm({ amount: '', currency: 'EUR', validUntil: '', terms: '', vatCountry: '' });
       setCalculated(prev => ({ ...prev, [quote.id]: null }));
+      setAdjustReasons(prev => ({ ...prev, [quote.id]: '' }));
       await loadVersions(quote.id);
     } catch (error) {
       console.error('Failed to create quote version', error);
@@ -825,13 +845,31 @@ const WebsiteQuotesPage = () => {
                               <button
                                 type="button"
                                 onClick={() => createVersion(quote)}
-                                disabled={versionBusy}
+                                disabled={versionBusy || !calculated[quote.id]}
                                 className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
                               >
-                                <Plus className="h-3.5 w-3.5" /> {qv('qv_new')}
+                                <Plus className="h-3.5 w-3.5" />                               {qv('qv_new')}
                               </button>
                             </div>
                           </div>
+                          {!calculated[quote.id] && (
+                            <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                              {qv('qv_calc_required')}
+                            </p>
+                          )}
+                          {calculated[quote.id] && Number(versionForm.amount || calculated[quote.id].net) !== Number(calculated[quote.id].net) && (
+                            <label className="mb-3 block text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                              {qv('qv_adjust_reason')}
+                              <input
+                                value={adjustReasons[quote.id] || ''}
+                                onChange={e => setAdjustReasons(prev => ({ ...prev, [quote.id]: e.target.value }))}
+                                className="mt-1 h-9 w-full rounded-lg border border-amber-500/40 bg-amber-500/5 px-2 text-sm text-text outline-none focus:border-primary"
+                              />
+                              <span className="mt-1 block font-normal normal-case tracking-normal text-[11px] text-text-secondary">
+                                {qv('qv_adjust_hint')} ({qv('qv_server_price')}: {calculated[quote.id].currency} {calculated[quote.id].net})
+                              </span>
+                            </label>
+                          )}
 
                           {(versions[quote.id] || []).length === 0 ? (
                             <p className="rounded-lg border border-dashed border-border bg-surface/40 px-3 py-3 text-[11px] font-semibold text-text-secondary">

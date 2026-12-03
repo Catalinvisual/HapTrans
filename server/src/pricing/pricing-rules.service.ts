@@ -6,6 +6,7 @@ import {
   RuleInput,
   RuleValidationError,
   buildLegacyMigrationRows,
+  day,
   resolvePricingRules,
   todayIso,
   validateRuleInput,
@@ -19,10 +20,6 @@ function previousDay(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
-}
-
-function day(value: unknown): string {
-  return String(value ?? '').slice(0, 10);
 }
 
 /**
@@ -150,7 +147,7 @@ export class PricingRulesService implements OnModuleInit {
     }
     const existing = await this.list();
     const errors: RuleValidationError[] = [];
-    const prepared: Array<RuleInput & { validFrom: string }> = [];
+    const prepared: Array<RuleInput & { validFrom: string; replaceId?: string | null }> = [];
     // A new version closes the previous open-ended period the day before it
     // starts. The closure is simulated for validation and only written once
     // the whole batch is valid, so a rejected batch changes nothing.
@@ -164,10 +161,18 @@ export class PricingRulesService implements OnModuleInit {
       }
       const validFrom = input?.validFrom ? day(input.validFrom) : todayIso();
       const cutoff = previousDay(validFrom);
-      for (const row of snapshot) {
-        if (row.key === input.key && row.validTo === null && day(row.validFrom) < validFrom) {
+      // A rule that already starts on this same day is replaced in place: a
+      // correction made the day it was written must not overlap itself.
+      let replaceId: string | null = null;
+      for (let i = snapshot.length - 1; i >= 0; i -= 1) {
+        const row = snapshot[i];
+        if (row.key !== input.key || row.validTo !== null) continue;
+        if (day(row.validFrom) < validFrom) {
           row.validTo = cutoff;
           closures.set(row.id!, cutoff);
+        } else if (day(row.validFrom) === validFrom) {
+          replaceId = row.id!;
+          snapshot.splice(i, 1);
         }
       }
       const ruleErrors = validateRuleInput({ ...input, validFrom }, snapshot);
@@ -175,7 +180,7 @@ export class PricingRulesService implements OnModuleInit {
         errors.push(...ruleErrors);
         continue;
       }
-      prepared.push({ ...input, validFrom });
+      prepared.push({ ...input, validFrom, replaceId });
     }
 
     if (errors.length) return { success: false, inserted: 0, errors };
@@ -190,20 +195,31 @@ export class PricingRulesService implements OnModuleInit {
       const unit = rule.unit || def.unit;
       const isModes = unit === 'modes';
       const value = isModes ? null : Number(rule.value);
-      await this.dataSource.query(
-        `INSERT INTO ${TABLE} (key, value, "valueText", unit, enabled, "validFrom", "validTo", notes)
-         VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8) RETURNING id`,
-        [
-          rule.key,
-          value,
-          isModes ? String(rule.valueText ?? '').trim() : null,
-          unit,
-          rule.enabled !== false,
-          rule.validFrom,
-          rule.validTo ? day(rule.validTo) : null,
-          rule.notes ?? (user?.email ? `saved by ${user.email}` : null),
-        ],
-      );
+      const valueText = isModes ? String(rule.valueText ?? '').trim() : null;
+      const enabled = rule.enabled !== false;
+      const notes = rule.notes ?? (user?.email ? `saved by ${user.email}` : null);
+      if (rule.replaceId) {
+        await this.dataSource.query(
+          `UPDATE ${TABLE} SET value = $1, "valueText" = $2, unit = $3, enabled = $4, notes = $5, "updatedAt" = now()
+           WHERE id = $6::uuid`,
+          [value, valueText, unit, enabled, notes, rule.replaceId],
+        );
+      } else {
+        await this.dataSource.query(
+          `INSERT INTO ${TABLE} (key, value, "valueText", unit, enabled, "validFrom", "validTo", notes)
+           VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8) RETURNING id`,
+          [
+            rule.key,
+            value,
+            valueText,
+            unit,
+            enabled,
+            rule.validFrom,
+            rule.validTo ? day(rule.validTo) : null,
+            notes,
+          ],
+        );
+      }
       inserted += 1;
     }
     return { success: true, inserted, errors: [] };

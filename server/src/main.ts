@@ -44,18 +44,36 @@ async function preFlightDbFix(): Promise<void> {
   // schema builder can never die with "column date of relation payments
   // contains null values" while adding new NOT NULL columns over existing rows.
   const url = process.env.DATABASE_URL;
-  if (!url) {
-    Logger.log('DATABASE_URL not set, skipping pre-flight DB fix', 'DB');
+  const dbHost = process.env.DB_HOST;
+  if (!url && !dbHost) {
+    Logger.log('No database configured, skipping pre-flight DB fix', 'DB');
     return;
   }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { Client } = require('pg');
-    const client = new Client({ connectionString: url, ssl: /(sslmode|ssl)=true/i.test(url) ? { rejectUnauthorized: false } : undefined });
+    // `DATABASE_URL` wins (production); otherwise the same DB_* variables the
+    // TypeORM connection uses, so a local database gets the schema too.
+    const client = url
+      ? new Client({ connectionString: url, ssl: /(sslmode|ssl)=true/i.test(url) ? { rejectUnauthorized: false } : undefined })
+      : new Client({
+        host: dbHost,
+        port: Number(process.env.DB_PORT || 5432),
+        user: process.env.DB_USERNAME || process.env.DB_USER || 'postgres',
+        password: process.env.DB_PASSWORD || process.env.DB_PASS,
+        database: process.env.DB_DATABASE || process.env.DB_NAME,
+      });
     await client.connect();
-    await client.query(`ALTER TABLE "payments" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP DEFAULT now()`);
-    await client.query(`ALTER TABLE "payments" ADD COLUMN IF NOT EXISTS "date" date`);
-    await client.query(`UPDATE "payments" SET "date" = COALESCE("createdAt", now())::date WHERE "date" IS NULL`);
+    // A fresh database has no `payments` table yet: that must not stop the rest
+    // of the schema (pricing rules, quote versions, VAT, triggers) from being
+    // created.
+    try {
+      await client.query(`ALTER TABLE IF EXISTS "payments" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP DEFAULT now()`);
+      await client.query(`ALTER TABLE IF EXISTS "payments" ADD COLUMN IF NOT EXISTS "date" date`);
+      await client.query(`UPDATE "payments" SET "date" = COALESCE("createdAt", now())::date WHERE "date" IS NULL`);
+    } catch (paymentsErr) {
+      Logger.warn(`payments pre-flight fix skipped: ${(paymentsErr as Error)?.message}`, 'DB');
+    }
     // Unblock the login JOIN (users LEFT JOIN drivers on drivers.userId)
     await client.query(`ALTER TABLE IF EXISTS "drivers" ADD COLUMN IF NOT EXISTS "userId" uuid`);
     // Make the users table accept legacy login/seed writes even when it was
@@ -400,6 +418,15 @@ async function preFlightDbFix(): Promise<void> {
            OR NEW."quoteNumber" IS DISTINCT FROM OLD."quoteNumber"
            OR NEW."rulesVersion" IS DISTINCT FROM OLD."rulesVersion" THEN
           RAISE EXCEPTION 'quote version % is immutable', OLD."id";
+        END IF;
+        -- An accepted offer can be superseded by a newer version, but it can
+        -- never be reopened for editing.
+        IF OLD."status" = 'accepted' AND NEW."status" NOT IN ('accepted', 'superseded') THEN
+          RAISE EXCEPTION 'accepted quote version % cannot be reopened', OLD."id";
+        END IF;
+        -- A superseded version is history: it can never be accepted again.
+        IF OLD."status" = 'superseded' AND NEW."status" <> 'superseded' THEN
+          RAISE EXCEPTION 'superseded quote version % cannot change status', OLD."id";
         END IF;
         RETURN NEW;
       END;

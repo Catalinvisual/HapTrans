@@ -66,12 +66,24 @@ export interface QuoteVersionSnapshotInput {
     settings?: Record<string, any> | null;
     breakdown?: Array<{ key: string; amount: number }> | null;
     recommendedPrice?: number | null;
+    /** Explicit manual adjustment of a server-calculated price, journaled. */
+    adjustment?: ManualAdjustment | null;
   } | null;
   price: SnapshotVat;
   /** Internal cost basis at issue time. Never returned by a public endpoint. */
   cost?: Record<string, any> | null;
   terms?: string | null;
   createdBy?: { id?: string | null; name?: string | null } | null;
+}
+
+export interface ManualAdjustment {
+  /** Price produced by the server calculation. */
+  baseValue: number;
+  /** Price actually offered after the dispatcher's explicit change. */
+  newValue: number;
+  reason: string;
+  user: string | null;
+  at: string;
 }
 
 export interface QuoteVersionSnapshot {
@@ -115,6 +127,8 @@ export interface QuoteVersionSnapshot {
     settings: Record<string, any> | null;
     breakdown: Array<{ key: string; amount: number }> | null;
     recommendedPrice: number | null;
+    /** Null unless the dispatcher changed a calculated price on purpose. */
+    adjustment: ManualAdjustment | null;
   };
   /** Internal only: cost basis at issue time (fleet cost, completeness…). */
   internal: {
@@ -207,6 +221,15 @@ export function buildQuoteSnapshot(input: QuoteVersionSnapshotInput): QuoteVersi
       settings: input.pricing?.settings ?? null,
       breakdown: input.pricing?.breakdown ?? null,
       recommendedPrice: numberOrNull(input.pricing?.recommendedPrice),
+      adjustment: input.pricing?.adjustment
+        ? {
+          baseValue: numberOrNull(input.pricing.adjustment.baseValue) ?? 0,
+          newValue: numberOrNull(input.pricing.adjustment.newValue) ?? 0,
+          reason: String(input.pricing.adjustment.reason || ''),
+          user: input.pricing.adjustment.user ?? input.createdBy?.name ?? null,
+          at: String(input.pricing.adjustment.at || issuedAt.toISOString()),
+        }
+        : null,
     },
     internal: {
       cost: input.cost ?? null,

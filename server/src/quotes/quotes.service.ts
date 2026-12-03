@@ -410,6 +410,36 @@ export class QuotesService {
       throw new BadRequestException('A quote version needs a numeric net price');
     }
 
+    // An official version always starts from a server calculation: the rules
+    // version proves it. A dispatcher may deviate from that price, but only as
+    // an explicit, reasoned adjustment that is journaled in the snapshot.
+    const rulesVersion = body?.pricing?.rulesVersion ? String(body.pricing.rulesVersion).trim() : '';
+    if (!rulesVersion) {
+      throw new BadRequestException('server_calculation_required');
+    }
+    let adjustment = null;
+    if (body?.adjustment) {
+      const base = Number(body.adjustment.baseValue);
+      const next = Number(body.adjustment.newValue);
+      const reason = String(body.adjustment.reason || '').trim();
+      if (!Number.isFinite(base) || !Number.isFinite(next)) {
+        throw new BadRequestException('adjustment_values_invalid');
+      }
+      if (reason.length < 3) {
+        throw new BadRequestException('adjustment_reason_required');
+      }
+      if (Math.abs(next - net) > 0.005) {
+        throw new BadRequestException('adjustment_mismatch');
+      }
+      adjustment = {
+        baseValue: base,
+        newValue: next,
+        reason,
+        user: user?.name || user?.email || null,
+        at: issuedAt.toISOString(),
+      };
+    }
+
     const vatDate = String(body?.vatDate || issuedAt.toISOString()).slice(0, 10);
     let vatRule: any | null = null;
     let vatReason = 'vat_not_determined';
@@ -456,6 +486,7 @@ export class QuotesService {
         settings: pricingSettings,
         breakdown: Array.isArray(body?.pricing?.breakdown) ? body.pricing.breakdown : null,
         recommendedPrice: body?.pricing?.recommendedPrice ?? net,
+        adjustment,
       },
       price: {
         net,

@@ -97,6 +97,7 @@ describe('QuotesService offer versions', () => {
     it('numbers the offer HC-Q-YYYY-NNNN and stores numeric amounts', async () => {
       await service.createVersion('q-1', {
         price: { net: 2000 },
+        pricing: { rulesVersion: 'rules-v1' },
         issuedAt: '2026-12-03T09:00:00.000Z',
         validityDays: 14,
         services: [{ key: 'transport', amount: 1900 }],
@@ -136,7 +137,7 @@ describe('QuotesService offer versions', () => {
     });
 
     it('computes VAT from vat_rules when the country is given', async () => {
-      await service.createVersion('q-1', { price: { net: 2000 }, vatCountry: 'NL', vatDate: '2026-12-03' });
+      await service.createVersion('q-1', { price: { net: 2000 }, pricing: { rulesVersion: 'rules-v1' }, vatCountry: 'NL', vatDate: '2026-12-03' });
 
       const params = insertParams();
       const snapshot = JSON.parse(params[13]);
@@ -151,7 +152,7 @@ describe('QuotesService offer versions', () => {
     });
 
     it('leaves VAT unconfigured when no rule applies instead of assuming 0', async () => {
-      await service.createVersion('q-1', { price: { net: 2000 }, vatCountry: 'IT' });
+      await service.createVersion('q-1', { price: { net: 2000 }, pricing: { rulesVersion: 'rules-v1' }, vatCountry: 'IT' });
 
       const params = insertParams();
       const snapshot = JSON.parse(params[13]);
@@ -165,7 +166,7 @@ describe('QuotesService offer versions', () => {
     it('does not invent payment terms and does not default them to 14 days', async () => {
       await service.createVersion('q-1', {
         price: { net: 2000 },
-        pricing: { settings: { quoteValidityDays: 14, paymentTermsDays: null } },
+        pricing: { rulesVersion: 'rules-v1', settings: { quoteValidityDays: 14, paymentTermsDays: null } },
       });
       const snapshot = JSON.parse(insertParams()[13]);
       expect(snapshot.terms.validityDays).toBe(14);
@@ -173,8 +174,50 @@ describe('QuotesService offer versions', () => {
     });
 
     it('keeps an explicitly agreed payment term', async () => {
-      await service.createVersion('q-1', { price: { net: 2000 }, paymentTermsDays: 30 });
+      await service.createVersion('q-1', { price: { net: 2000 }, pricing: { rulesVersion: 'rules-v1' }, paymentTermsDays: 30 });
       expect(JSON.parse(insertParams()[13]).terms.paymentTermsDays).toBe(30);
+    });
+
+    it('refuses an official version that did not come from a server calculation', async () => {
+      await expect(service.createVersion('q-1', { price: { net: 2000 } }))
+        .rejects.toThrow('server_calculation_required');
+      expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO quote_versions'))).toBe(false);
+    });
+
+    it('journals an explicit manual adjustment of a calculated price', async () => {
+      await service.createVersion('q-1', {
+        price: { net: 2100 },
+        pricing: { rulesVersion: 'rules-v1', recommendedPrice: 2000 },
+        adjustment: { baseValue: 2000, newValue: 2100, reason: 'Client agreed to a higher weekend rate' },
+      }, { id: 'u-1', name: 'Dispatcher' });
+
+      const snapshot = JSON.parse(insertParams()[13]);
+      expect(snapshot.pricing.rulesVersion).toBe('rules-v1');
+      expect(snapshot.pricing.recommendedPrice).toBe(2000);
+      expect(snapshot.pricing.adjustment).toMatchObject({
+        baseValue: 2000,
+        newValue: 2100,
+        reason: 'Client agreed to a higher weekend rate',
+        user: 'Dispatcher',
+      });
+      expect(typeof snapshot.pricing.adjustment.at).toBe('string');
+      expect(snapshot.price.net).toBe(2100);
+    });
+
+    it('requires a reason for a manual adjustment', async () => {
+      await expect(service.createVersion('q-1', {
+        price: { net: 2100 },
+        pricing: { rulesVersion: 'rules-v1' },
+        adjustment: { baseValue: 2000, newValue: 2100, reason: '  ' },
+      })).rejects.toThrow('adjustment_reason_required');
+    });
+
+    it('refuses an adjustment that does not match the offered price', async () => {
+      await expect(service.createVersion('q-1', {
+        price: { net: 2100 },
+        pricing: { rulesVersion: 'rules-v1' },
+        adjustment: { baseValue: 2000, newValue: 2150, reason: 'Typo in the form' },
+      })).rejects.toThrow('adjustment_mismatch');
     });
 
     it('rejects a version without a numeric price', async () => {
@@ -191,7 +234,7 @@ describe('QuotesService offer versions', () => {
         if (sql.includes('INSERT INTO quote_versions')) return [{ id: 'v-2', version: params?.[1] }];
         return [];
       });
-      await service.createVersion('q-1', { price: { net: 2100 } });
+      await service.createVersion('q-1', { price: { net: 2100 }, pricing: { rulesVersion: 'rules-v1' } });
       expect(insertParams()[1]).toBe(2);
       expect(insertParams()[2]).toBe('HC-Q-2026-0008');
     });

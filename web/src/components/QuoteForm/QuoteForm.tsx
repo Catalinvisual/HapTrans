@@ -170,6 +170,8 @@ const QuoteForm = () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        from: formData.loadingLocation,
+        to: formData.unloadingLocation,
         distanceKm: dist,
         weightKg: weight,
         pallets: pallets,
@@ -199,7 +201,7 @@ const QuoteForm = () => {
       }
     })
     .catch(err => console.error(err));
-  }, [loadingDate, unloadingDate, adrSurcharge, frigoSurcharge, urgentSurcharge, tailLiftSurcharge, distanceKm, cargoWeightKg, numberOfPallets, hasCalculation, fmtMoney, lang]);
+  }, [loadingDate, unloadingDate, adrSurcharge, frigoSurcharge, urgentSurcharge, tailLiftSurcharge, distanceKm, cargoWeightKg, numberOfPallets, hasCalculation, fmtMoney, lang, formData.loadingLocation, formData.unloadingLocation]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -283,17 +285,28 @@ const QuoteForm = () => {
         {confirmed?.estimatedPriceAmount != null && (
           <p style={{ margin: '0.5rem 0 1rem', color: 'var(--text-secondary)' }}>
             {getLabel(
-              'Preț confirmat de server:',
-              'Price confirmed by our system:',
-              'Prijs bevestigd door onze systemen:',
-              'Preis von unserem System bestätigt:',
-              'Prix confirmé par notre système :',
-              'Precio confirmado por nuestro sistema:',
-              'Cena potwierdzona przez nasz system:',
+              'Preț estimat calculat de sistem:',
+              'Estimated price calculated by our system:',
+              'Geschatte prijs berekend door onze systemen:',
+              'Geschätzter Preis, von unserem System berechnet:',
+              'Prix estimé calculé par notre système :',
+              'Precio estimado calculado por nuestro sistema:',
+              'Szacowana cena obliczona przez nasz system:',
             )}{' '}
             <b>{fmtMoney(Number(confirmed.estimatedPriceAmount))}</b>
           </p>
         )}
+        <p style={{ margin: '0 0 1rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+          {getLabel(
+            'Aceasta este o estimare, nu o ofertă contractuală. Ofertă oficială îți va fi trimisă de echipa noastră.',
+            'This is an estimate, not a contractual offer. Our team will send you a formal offer.',
+            'Dit is een schatting, geen contractuele offerte. Ons team stuurt u een formele offerte.',
+            'Dies ist eine Schätzung, kein verbindliches Angebot. Unser Team sendet Ihnen ein formelles Angebot.',
+            'Ceci est une estimation, pas une offre contractuelle. Notre équipe vous enverra une offre formelle.',
+            'Esto es una estimación, no una oferta contractual. Nuestro equipo te enviará una oferta formal.',
+            'To jest szacunek, a nie oferta umowna. Nasz zespół prześle Ci oficjalną ofertę.',
+          )}
+        </p>
         <button onClick={() => setStatus('idle')} className={styles.btnSecondary}>
           {t('sendAnotherQuote')}
         </button>

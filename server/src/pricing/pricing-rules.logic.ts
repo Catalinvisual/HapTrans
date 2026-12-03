@@ -66,7 +66,18 @@ export const LEGACY_SETTING_BY_RULE: Record<string, string> = {
   min_trip_price: 'minTripPrice',
 };
 
-const day = (value: string | Date): string => String(value ?? '').slice(0, 10);
+// PostgreSQL returns `date` columns as Date objects at local midnight, so a
+// plain String().slice(0, 10) would yield "Thu Dec 03" and every rule would look
+// out of range. Format Date values locally; keep strings as they are.
+export const day = (value: string | Date | null | undefined): string => {
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '';
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const date = String(value.getDate()).padStart(2, '0');
+    return `${value.getFullYear()}-${month}-${date}`;
+  }
+  return String(value ?? '').slice(0, 10);
+};
 
 export function todayIso(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
