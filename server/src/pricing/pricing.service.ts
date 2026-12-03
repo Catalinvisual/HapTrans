@@ -1,19 +1,50 @@
 import { Injectable } from '@nestjs/common';
 
+export type TransportMode = 'ftl' | 'groupage' | 'express';
+
+export interface PriceLine {
+  /** Stable key the UI translates; never a raw user-facing sentence. */
+  key: string;
+  /** Amount in EUR (2 decimals). Negative only for explicit discounts. */
+  amount: number;
+  /** Language-neutral arithmetic for audit: "1 200 km × 1,30 €/km × 1,00". */
+  formula?: string;
+}
+
+export interface PriceFloorLine {
+  key: 'min_trip_price' | 'min_price_per_km' | 'cost_floor';
+  amount: number;
+  applied: boolean;
+}
+
+const MONEY = (v: number) => Math.round(v * 100) / 100;
+const ceil10 = (v: number) => Math.ceil(v / 10) * 10;
+const has = (v: any) => v !== undefined && v !== null && v !== '';
+
 /**
  * Pricing Engine — the single place that turns a trip into a commercial price.
  *
- * This is a behaviour-preserving extraction of the former
- * `AppController.computeQuote` (Step 1 of the pricing unification). The formula
- * is intentionally unchanged: the golden test in `pricing.service.spec.ts`
- * compares every reference trip against the numbers the previous engine
- * produced. Later steps change semantics deliberately, one at a time, with the
- * baseline regenerated and the reason recorded.
- *
- * Layers:
+ * Layering (never mixed):
  *   • Cost Engine  (`FinanceService.costEstimate`)  → what the trip costs us.
  *   • Pricing Engine (this service)                 → what we charge.
  *   • Quote Generator (`QuotesService`)             → the offer document.
+ *
+ * Order of calculation (approved Phase 2):
+ *   1. transport base      distance × commercial rate per km
+ *   2. volume modifier     pallet band, applied to the transport base only
+ *   3. additions           handling (when the service applies) + selected
+ *                          special services, each only when its rule is active
+ *   4. weight surcharge    % of the transport component only
+ *   5. fuel surcharge      % of the transport component only (never on handling
+ *                          or special services: those are not fuel-driven)
+ *   6. margin              price = base / (1 − margin), a margin on the selling
+ *                          price, never a markup
+ *   7. floors              minimum trip price, minimum €/km and the fleet cost
+ *                          floor are applied LAST, so no modifier can push the
+ *                          price below any of them
+ *
+ * Every amount is returned in `breakdown` with its formula, so a dispatcher can
+ * see exactly where each euro comes from.
  */
 @Injectable()
 export class PricingService {
@@ -26,124 +57,225 @@ export class PricingService {
     const dist = Number(distanceKm) || 0;
     const weight = Number(body?.weightKg) || 5000;
     const pallets = Number(body?.pallets) || 10;
+    const mode: TransportMode = ['ftl', 'groupage', 'express'].includes(body?.mode)
+      ? body.mode
+      : (pallets <= 5 ? 'groupage' : 'ftl');
 
-    const minPricePerKm = Number(settings.minPricePerKm) || 1.30;
-    const minTripPrice = Number(settings.minTripPrice) || 250;
-    const fuelSurchargePercent = Number(settings.fuelSurchargePercent) || 8;
-    // The TMS may price a specific lane with its own margin; the public website
-    // always uses the configured tariff margin.
+    // ------------------------------------------------------------------ rates
+    // `minPricePerKm` is the historical name of the COMMERCIAL RATE per km
+    // (1.30 €/km), not a floor. The real €/km floor is `minPricePerKmFloor`
+    // and stays disabled while it is not configured, otherwise it would cancel
+    // the groupage volume discount.
+    const baseRatePerKm = Number(settings?.minPricePerKm) || 1.30;
+    const minPricePerKmFloor = Number(settings?.minPricePerKmFloor) > 0
+      ? Number(settings.minPricePerKmFloor)
+      : null;
+    const minTripPrice = Number(settings?.minTripPrice) > 0 ? Number(settings.minTripPrice) : null;
+    const fuelSurchargePercent = Number(settings?.fuelSurchargePercent) || 0;
+    const weightSurchargePercent = Number(settings?.weightSurchargePercent) || 0;
+    const weightThresholdKg = Number(settings?.weightThresholdKg) || 20000;
+    const handlingFee = Number(settings?.handlingFee) || 0;
+
     const requestedMargin = body?.profitMarginPercent;
     const profitMarginPercent =
       requestedMargin !== undefined && requestedMargin !== null && Number.isFinite(Number(requestedMargin))
         ? Math.max(0, Number(requestedMargin))
-        : Number(settings.profitMarginPercent) || 15;
-    const handlingFee = Number(settings.handlingFee) || 50;
-    const weightSurchargePercent = Number(settings.weightSurchargePercent) || 8;
-    const weightThresholdKg = Number(settings.weightThresholdKg) || 20000;
-    let palletFactorSmall = Number(settings.palletFactorSmall) || 60;
-    let palletFactorMedium = Number(settings.palletFactorMedium) || 85;
-    let palletFactorFull = Number(settings.palletFactorFull) || 100;
+        : (has(settings?.profitMarginPercent) ? Number(settings.profitMarginPercent) : 15);
+    // Report the margin actually applied, not the requested one.
+    const effectiveMarginPercent = Math.min(95, Math.max(0, profitMarginPercent));
+    const marginRate = effectiveMarginPercent / 100;
+    const applyMargin = (net: number) => (marginRate >= 1 ? net : net / (1 - marginRate));
 
-    const adrSurchargeFee = Number(settings.adrSurchargeFee) || 100;
-    const frigoSurchargeFee = Number(settings.frigoSurchargeFee) || 120;
-    const urgentSurchargeFee = Number(settings.urgentSurchargeFee) || 150;
-    const tailLiftSurchargeFee = Number(settings.tailLiftSurchargeFee) || 60;
-    const nightSurchargeFee = Number(settings.nightSurchargeFee) || 80;
-    const weekendSurchargeFee = Number(settings.weekendSurchargeFee) || 150;
-    const holidaySurchargeFee = Number(settings.holidaySurchargeFee) || 200;
+    const palletFactor = this.palletFactor(settings, pallets);
 
-    // If user entered as percentage (e.g. 60, 85, 100), convert to multiplier (0.6, 0.85, 1.0). If they entered 0.6, keep it.
-    if (palletFactorSmall > 2) palletFactorSmall /= 100;
-    if (palletFactorMedium > 2) palletFactorMedium /= 100;
-    if (palletFactorFull > 2) palletFactorFull /= 100;
+    // -------------------------------------------------------- 1. transport
+    const transportBase = MONEY(dist * baseRatePerKm);
+    const transport = MONEY(transportBase * palletFactor.multiplier);
+    const volumeEffect = MONEY(transport - transportBase);
 
-    // Base price calculation
-    let basePrice = dist * minPricePerKm;
-    if (basePrice < minTripPrice) {
-      basePrice = minTripPrice;
-    }
+    // --------------------------------------------------- 2. weight surcharge
+    const weightSurcharge = weight > weightThresholdKg
+      ? MONEY(transport * (weightSurchargePercent / 100))
+      : 0;
 
-    // Pallet volume modifier (LTL vs FTL)
-    if (pallets <= 5) {
-      basePrice *= palletFactorSmall;
-    } else if (pallets <= 15) {
-      basePrice *= palletFactorMedium;
-    } else {
-      basePrice *= palletFactorFull;
-    }
+    // ----------------------------------------------------- 3. fuel surcharge
+    const fuelSurcharge = MONEY(transport * (fuelSurchargePercent / 100));
 
-    // Handling fee
-    basePrice += handlingFee;
+    // ----------------------------------------------------------- 4. handling
+    const handlingApplies = this.handlingApplies(settings, mode);
+    const handling = handlingApplies ? MONEY(handlingFee) : 0;
 
-    let adrCost = 0;
-    let frigoCost = 0;
-    let urgentCost = 0;
-    let tailLiftCost = 0;
-    let nightCost = 0;
-    let weekendCost = 0;
-    let holidayCost = 0;
+    // --------------------------------------------------- 5. special services
+    const special = this.specialServices(settings, body);
 
-    if (body.adr || body.adrSurcharge) { adrCost = adrSurchargeFee; basePrice += adrCost; }
-    if (body.frigo || body.frigoSurcharge) { frigoCost = frigoSurchargeFee; basePrice += frigoCost; }
-    if (body.urgent || body.urgentSurcharge) { urgentCost = urgentSurchargeFee; basePrice += urgentCost; }
-    if (body.tailLift || body.tailLiftSurcharge) { tailLiftCost = tailLiftSurchargeFee; basePrice += tailLiftCost; }
-    if (body.nightSurcharge) { nightCost = nightSurchargeFee; basePrice += nightCost; }
-    if (body.weekendSurcharge) { weekendCost = weekendSurchargeFee; basePrice += weekendCost; }
-    if (body.holidaySurcharge) { holidayCost = holidaySurchargeFee; basePrice += holidayCost; }
+    const netCommercial = MONEY(
+      transport + weightSurcharge + fuelSurcharge + handling +
+      special.reduce((sum, line) => sum + line.amount, 0),
+    );
 
-    // Weight surcharge
-    if (weight > weightThresholdKg) {
-      basePrice *= (1 + weightSurchargePercent / 100);
-    }
+    // ------------------------------------------------------------- 6. margin
+    const priceBeforeFloors = MONEY(applyMargin(netCommercial));
+    const marginAmount = MONEY(priceBeforeFloors - netCommercial);
 
-    // Fuel surcharge
-    basePrice *= (1 + fuelSurchargePercent / 100);
-
-    // Profit margin is a margin on the selling price, not a markup on cost:
-    // price = base / (1 - margin). At 20% a 1.000 € base yields 1.250 €, not 1.200 €.
-    const marginRate = Math.min(95, Math.max(0, profitMarginPercent)) / 100;
-    const tariffPrice = marginRate >= 1 ? basePrice : basePrice / (1 - marginRate);
-
-    // The fleet's own cost for this distance is a floor: the public calculator
-    // must never quote below what operating the truck costs.
+    // ------------------------------------------------ 7. floors (applied last)
     const fleetCost = fleetCostPerKm !== null && fleetCostPerKm > 0 && dist > 0
-      ? Math.round(dist * fleetCostPerKm * 100) / 100
+      ? MONEY(dist * fleetCostPerKm)
       : null;
-    const costFloorPrice = fleetCost === null ? null : (marginRate >= 1 ? fleetCost : fleetCost / (1 - marginRate));
-    const finalPrice = costFloorPrice === null ? tariffPrice : Math.max(tariffPrice, costFloorPrice);
-    const baseForBreakEven = fleetCost === null ? basePrice : Math.max(basePrice, fleetCost);
+    const costFloorPrice = fleetCost === null ? null : MONEY(applyMargin(fleetCost));
+    const minTripFloorPrice = minTripPrice;
+    const minPerKmFloorPrice = minPricePerKmFloor === null ? null : MONEY(dist * minPricePerKmFloor);
 
-    // Estimate range for website (rounded to nearest 10). The minimum never
-    // goes below the break-even reference.
-    const minEstimate = Math.max(Math.round(baseForBreakEven / 10) * 10, Math.round((finalPrice * 0.92) / 10) * 10);
-    const maxEstimate = Math.round((finalPrice * 1.08) / 10) * 10;
+    const floors: PriceFloorLine[] = [
+      { key: 'min_trip_price', amount: minTripFloorPrice ?? 0, applied: false },
+      { key: 'min_price_per_km', amount: minPerKmFloorPrice ?? 0, applied: false },
+      { key: 'cost_floor', amount: costFloorPrice ?? 0, applied: false },
+    ].filter((f) => f.amount > 0) as PriceFloorLine[];
+
+    let finalPrice = priceBeforeFloors;
+    let bindingFloor: PriceFloorLine['key'] | null = null;
+    for (const floor of floors) {
+      if (floor.amount > finalPrice) {
+        finalPrice = floor.amount;
+        bindingFloor = floor.key;
+      }
+      floor.applied = bindingFloor === floor.key;
+    }
+    finalPrice = MONEY(finalPrice);
+
+    const recommendedPrice = Math.round(finalPrice);
+    // Website estimate range: never below the calculated price (approved
+    // decision 4), so the published band can never undercut a floor.
+    const minEstimate = ceil10(finalPrice);
+    const maxEstimate = ceil10(finalPrice * 1.08);
+
+    const breakdown: PriceLine[] = [
+      {
+        key: 'transport',
+        amount: transport,
+        formula: `${dist} km × ${baseRatePerKm} €/km × ${palletFactor.multiplier}`,
+      },
+    ];
+    if (weightSurcharge) {
+      breakdown.push({
+        key: 'weight_surcharge',
+        amount: weightSurcharge,
+        formula: `${weight} kg > ${weightThresholdKg} kg → ${weightSurchargePercent}% of transport`,
+      });
+    }
+    if (fuelSurcharge) {
+      breakdown.push({
+        key: 'fuel_surcharge',
+        amount: fuelSurcharge,
+        formula: `${fuelSurchargePercent}% of transport`,
+      });
+    }
+    if (handling) {
+      breakdown.push({
+        key: 'handling',
+        amount: handling,
+        formula: `${mode} service → handling fee`,
+      });
+    }
+    for (const line of special) breakdown.push(line);
+    if (marginAmount) {
+      breakdown.push({
+        key: 'margin',
+        amount: marginAmount,
+        formula: `${netCommercial} / (1 − ${effectiveMarginPercent}%) = ${priceBeforeFloors}`,
+      });
+    }
+    if (bindingFloor) {
+      const applied = floors.find((f) => f.key === bindingFloor)!;
+      breakdown.push({
+        key: `floor_${bindingFloor}`,
+        amount: MONEY(finalPrice - priceBeforeFloors),
+        formula: `price raised to ${applied.amount} by ${bindingFloor}`,
+      });
+    }
 
     return {
       success: true,
-      recommendedPrice: Math.round(finalPrice),
+      recommendedPrice,
       minEstimate,
       maxEstimate,
-      marginPercent: profitMarginPercent,
-      pricingBasis: costFloorPrice !== null && costFloorPrice > tariffPrice ? 'cost_floor' : 'tariff',
-      tariffPrice: Math.round(tariffPrice),
-      costFloorPrice: costFloorPrice === null ? null : Math.round(costFloorPrice),
-      breakEvenPrice: Math.round(baseForBreakEven),
-      estimatedProfit: Math.round(finalPrice - baseForBreakEven),
+      marginPercent: effectiveMarginPercent,
       currency: 'EUR',
-      calculationDetails: {
-        distanceKm: dist,
-        weightKg: weight,
-        pallets: pallets,
+      // `pricingBasis` keeps its historical values for existing consumers.
+      pricingBasis: bindingFloor === 'cost_floor' ? 'cost_floor' : 'tariff',
+      floorApplied: bindingFloor,
+      transportMode: mode,
+      handlingApplied: handling > 0,
+      netCommercial,
+      priceBeforeFloors,
+      tariffPrice: Math.round(priceBeforeFloors),
+      costFloorPrice: costFloorPrice === null ? null : Math.round(costFloorPrice),
+      breakEvenPrice: Math.round(fleetCost === null ? netCommercial : Math.max(netCommercial, fleetCost)),
+      // Only computable when a fleet cost is known; null is honest, 0 is not.
+      estimatedProfit: fleetCost === null ? null : Math.round(finalPrice - fleetCost),
+      costBasis: fleetCost === null ? 'none' : 'fleet_average',
+      // This endpoint prices from the commercial tariff; it is not a complete
+      // trip cost calculation. Callers must not present it as one.
+      costComplete: false,
+      warnings: fleetCost === null ? ['no_fleet_cost_rate'] : [],
+      // Additive lines: transport + surcharges + services + margin + floor
+      // adjustment = final price. Subtotal and volume effect are reported
+      // separately so the breakdown is never double counted.
+      breakdown,
+      volumeModifier: {
+        band: palletFactor.band,
+        multiplier: palletFactor.multiplier,
+        effect: volumeEffect,
       },
-      surchargesApplied: {
-        adr: adrCost,
-        frigo: frigoCost,
-        urgent: urgentCost,
-        tailLift: tailLiftCost,
-        night: nightCost,
-        weekend: weekendCost,
-        holiday: holidayCost,
-      },
+      floors,
+      calculationDetails: { distanceKm: dist, weightKg: weight, pallets },
+      surchargesApplied: Object.fromEntries(
+        special.map((line) => [line.key, line.amount]),
+      ) as Record<string, number>,
     };
+  }
+
+  private palletFactor(settings: any, pallets: number): { band: string; multiplier: number } {
+    const read = (value: any, fallback: number) => {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) return fallback;
+      // Settings may store percentages (60) or multipliers (0.6).
+      return n > 2 ? n / 100 : n;
+    };
+    const small = read(settings?.palletFactorSmall, 0.6);
+    const medium = read(settings?.palletFactorMedium, 0.85);
+    const full = read(settings?.palletFactorFull, 1);
+    if (pallets <= 5) return { band: '0-5', multiplier: small };
+    if (pallets <= 15) return { band: '6-15', multiplier: medium };
+    return { band: '16-33', multiplier: full };
+  }
+
+  private handlingApplies(settings: any, mode: TransportMode): boolean {
+    const raw = settings?.handlingAppliesTo;
+    const appliesTo: string[] = Array.isArray(raw)
+      ? raw.map((v: any) => String(v))
+      : has(raw) ? [String(raw)] : ['groupage'];
+    if (appliesTo.includes('all')) return true;
+    return appliesTo.includes(mode);
+  }
+
+  /** A surcharge is applied only when the service is selected AND its rule is on. */
+  private specialServices(settings: any, body: any): PriceLine[] {
+    const lines: PriceLine[] = [];
+    const add = (key: string, selected: boolean, feeKey: string, enabledKey: string) => {
+      if (!selected) return;
+      if (settings?.[enabledKey] === false) return;
+      const fee = Number(settings?.[feeKey]);
+      if (!Number.isFinite(fee) || fee <= 0) return;
+      lines.push({ key, amount: MONEY(fee), formula: `flat fee ${MONEY(fee)} €` });
+    };
+
+    add('adr', Boolean(body?.adr || body?.adrSurcharge), 'adrSurchargeFee', 'adrSurchargeEnabled');
+    add('frigo', Boolean(body?.frigo || body?.frigoSurcharge), 'frigoSurchargeFee', 'frigoSurchargeEnabled');
+    add('urgent', Boolean(body?.urgent || body?.urgentSurcharge), 'urgentSurchargeFee', 'urgentSurchargeEnabled');
+    add('tail_lift', Boolean(body?.tailLift || body?.tailLiftSurcharge), 'tailLiftSurchargeFee', 'tailLiftSurchargeEnabled');
+    add('night', Boolean(body?.nightSurcharge), 'nightSurchargeFee', 'nightSurchargeEnabled');
+    add('weekend', Boolean(body?.weekendSurcharge), 'weekendSurchargeFee', 'weekendSurchargeEnabled');
+    add('holiday', Boolean(body?.holidaySurcharge), 'holidaySurchargeFee', 'holidaySurchargeEnabled');
+    return lines;
   }
 }
