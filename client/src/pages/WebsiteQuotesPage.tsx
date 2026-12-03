@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
-import { Download, Filter, Eye, ChevronDown, ChevronUp, Truck, Plus, Check } from 'lucide-react';
+import { Download, Filter, Eye, ChevronDown, ChevronUp, Truck, Plus, Check, Calculator } from 'lucide-react';
 import ReportTable from '../components/analytics/ReportTable';
 import { QUOTE_VERSIONS, useCompactT } from '../lib/financeExtraI18n';
 import CustomSelect from '../components/CustomSelect';
@@ -48,6 +48,15 @@ interface QuoteRequest {
   status: 'new' | 'reviewing' | 'contacted' | 'quoted' | 'accepted' | 'rejected';
   createdAt: string;
   estimatedPrice?: string;
+  /** Server-calculated price (authoritative). */
+  estimatedPriceAmount?: number | null;
+  estimatedPriceMin?: number | null;
+  estimatedPriceMax?: number | null;
+  /** What the visitor typed/saw in the browser calculator (untrusted). */
+  clientEstimateAmount?: number | null;
+  priceSource?: string | null;
+  priceRulesVersion?: string | null;
+  quoteLanguage?: string | null;
   distanceKm?: string;
   hasCalculation?: boolean;
   adrSurcharge?: boolean;
@@ -375,8 +384,12 @@ const WebsiteQuotesPage = () => {
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const qv = useCompactT(QUOTE_VERSIONS);
   const [versions, setVersions] = useState<Record<string, any[]>>({});
-  const [versionForm, setVersionForm] = useState({ amount: '', currency: 'EUR', validUntil: '', terms: '' });
+  const [versionForm, setVersionForm] = useState({ amount: '', currency: 'EUR', validUntil: '', terms: '', vatCountry: '' });
   const [versionBusy, setVersionBusy] = useState(false);
+  const [calcBusy, setCalcBusy] = useState<string | null>(null);
+  // Server price + frozen-version payload, per quote. The amount shown in the
+  // form always comes from the Pricing Engine, never from a browser formula.
+  const [calculated, setCalculated] = useState<Record<string, any>>({});
   const {
     t,
     i18n
@@ -393,17 +406,44 @@ const WebsiteQuotesPage = () => {
     }
   };
 
+  const calculateOffer = async (quote: QuoteRequest) => {
+    setCalcBusy(quote.id);
+    try {
+      const { data } = await api.post(`/quotes/${quote.id}/calculate`, {
+        vatCountry: versionForm.vatCountry || undefined,
+        language: (quote as any).quoteLanguage || currentLang,
+      });
+      if (!data?.success) {
+        toast.error(data?.error === 'distance_required' ? tLocal('calc_no_distance') : qv('qv_error'));
+        return;
+      }
+      setCalculated(prev => ({ ...prev, [quote.id]: data }));
+      setVersionForm(prev => ({ ...prev, amount: String(data.net) }));
+    } catch (error) {
+      console.error('Failed to price quote', error);
+      toast.error(qv('qv_error'));
+    } finally {
+      setCalcBusy(null);
+    }
+  };
+
   const createVersion = async (quote: QuoteRequest) => {
     setVersionBusy(true);
     try {
+      const server = calculated[quote.id];
+      const payload = server?.versionPayload;
       await api.post(`/quotes/${quote.id}/versions`, {
+        ...(payload || {}),
         totalAmount: versionForm.amount === '' ? null : Number(versionForm.amount),
-        currency: versionForm.currency || 'EUR',
-        validUntil: versionForm.validUntil || null,
+        price: versionForm.amount === '' ? undefined : { net: Number(versionForm.amount) },
+        currency: versionForm.currency || payload?.currency || 'EUR',
+        validUntil: versionForm.validUntil || payload?.validUntil || null,
         terms: versionForm.terms || null,
+        vatCountry: versionForm.vatCountry || payload?.vatCountry || null,
       });
       toast.success(qv('qv_created'));
-      setVersionForm({ amount: '', currency: 'EUR', validUntil: '', terms: '' });
+      setVersionForm({ amount: '', currency: 'EUR', validUntil: '', terms: '', vatCountry: '' });
+      setCalculated(prev => ({ ...prev, [quote.id]: null }));
       await loadVersions(quote.id);
     } catch (error) {
       console.error('Failed to create quote version', error);
@@ -434,7 +474,10 @@ const WebsiteQuotesPage = () => {
       const url = window.URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `offer-${quote.id.slice(0, 8)}-v${version}.pdf`;
+      // The server names the file after the offer number (HC-Q-YYYY-NNNN).
+      const disposition = String(res.headers?.['content-disposition'] || '');
+      const named = /filename="?([^";]+)"?/.exec(disposition)?.[1];
+      a.download = named || `offer-${quote.id.slice(0, 8)}-v${version}.pdf`;
       a.click();
       window.URL.revokeObjectURL(url);
     } catch (error) {
@@ -586,7 +629,9 @@ const WebsiteQuotesPage = () => {
                         {quote.nightSurcharge && <span className="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-0.5 rounded border border-blue-200">{t("jsx_NoapteExp")}</span>}
                         {quote.weekendSurcharge && <span className="bg-emerald-100 text-emerald-800 text-xs font-bold px-2 py-0.5 rounded border border-emerald-200">{t("jsx_Weekend")}</span>}
                         {quote.holidaySurcharge && <span className="bg-purple-100 text-purple-800 text-xs font-bold px-2 py-0.5 rounded border border-purple-200">{t("jsx_SRbToriL")}</span>}
-                        {quote.estimatedPrice && <span className="bg-green-100 text-green-800 text-xs font-bold px-2.5 py-0.5 rounded-full border border-green-200 flex items-center gap-1 shadow-sm">{t("jsx_Calculator")}{quote.estimatedPrice}
+                        {quote.estimatedPriceAmount != null && <span className="bg-green-100 text-green-800 text-xs font-bold px-2.5 py-0.5 rounded-full border border-green-200 flex items-center gap-1 shadow-sm">{t("jsx_Calculator")}€{quote.estimatedPriceAmount}
+                          </span>}
+                        {quote.clientEstimateAmount != null && <span className="bg-slate-100 text-slate-600 text-xs font-bold px-2.5 py-0.5 rounded-full border border-slate-200 flex items-center gap-1 shadow-sm" title={qv('qv_client_estimate')}>{qv('qv_client_estimate')}: €{quote.clientEstimateAmount}
                           </span>}
                       </div>
                       <p className="text-sm text-text-secondary mt-1">
@@ -609,11 +654,17 @@ const WebsiteQuotesPage = () => {
                 {isExpanded && <div className="border-t border-border bg-surface/30">
                     <div className="flex flex-col lg:flex-row">
                       <div className="p-6 flex-1 border-b lg:border-b-0 lg:border-r border-border">
-                        {quote.estimatedPrice && <div className="p-4 bg-green-50 text-green-900 rounded-xl text-sm border border-green-200 mb-6 flex items-center justify-between shadow-sm">
+                        {(quote.estimatedPriceAmount != null || quote.clientEstimateAmount != null || quote.estimatedPrice) && <div className="p-4 bg-green-50 text-green-900 rounded-xl text-sm border border-green-200 mb-6 flex items-center justify-between shadow-sm">
                             <div>
-                              <span className="font-bold uppercase text-xs text-green-700 tracking-wider block mb-1">{t("jsx_EstimarePre")}</span>
-                              <span className="text-xl font-extrabold text-green-800">{quote.estimatedPrice}</span>
+                              <span className="font-bold uppercase text-xs text-green-700 tracking-wider block mb-1">{quote.estimatedPriceAmount != null ? qv('qv_server_price') : t("jsx_EstimarePre")}</span>
+                              <span className="text-xl font-extrabold text-green-800">{quote.estimatedPriceAmount != null ? `€${quote.estimatedPriceAmount}` : quote.estimatedPrice}</span>
                               {quote.distanceKm && <span className="text-text-secondary ml-2 font-medium">{t("jsx_DistanRut")}{quote.distanceKm}{t("jsx_km")}</span>}
+                              {quote.clientEstimateAmount != null && quote.estimatedPriceAmount != null && (
+                                <span className="block text-[11px] text-text-secondary mt-1">{qv('qv_client_estimate')}: €{quote.clientEstimateAmount}</span>
+                              )}
+                              {quote.priceRulesVersion && (
+                                <span className="block text-[10px] text-text-secondary mt-0.5">{qv('qv_rules_version')}: {quote.priceRulesVersion}</span>
+                              )}
                             </div>
                           </div>}
                         {(quote.adrSurcharge || quote.frigoSurcharge || quote.urgentSurcharge || quote.tailLiftSurcharge || quote.nightSurcharge || quote.weekendSurcharge || quote.holidaySurcharge) && <div className="p-4 bg-surface rounded-xl border border-border mb-6 shadow-sm">
@@ -697,6 +748,42 @@ const WebsiteQuotesPage = () => {
                               <p className="mt-0.5 text-[11px] text-text-secondary">{qv('qv_hint')}</p>
                             </div>
                           </div>
+
+                          <div className="mb-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                            <label className="text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                              {qv('qv_vat_country')}
+                              <input
+                                value={versionForm.vatCountry}
+                                maxLength={2}
+                                placeholder="RO"
+                                onChange={e => setVersionForm({ ...versionForm, vatCountry: e.target.value.toUpperCase().replace(/[^A-Z]/g, '') })}
+                                className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-2 text-sm font-semibold uppercase text-text outline-none focus:border-primary"
+                              />
+                            </label>
+                            <div className="flex items-end">
+                              <button
+                                type="button"
+                                onClick={() => calculateOffer(quote)}
+                                disabled={calcBusy === quote.id}
+                                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 text-[12px] font-bold text-primary transition-opacity hover:opacity-90 disabled:opacity-60"
+                              >
+                                <Calculator className="h-3.5 w-3.5" /> {qv('qv_calc')}
+                              </button>
+                            </div>
+                            {calculated[quote.id] && (
+                              <div className="sm:col-span-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-2 text-[11px] text-text-secondary">
+                                <div className="font-semibold text-text">
+                                  {qv('qv_server_price')}: {calculated[quote.id].currency} {calculated[quote.id].net} · {qv('qv_rules_version')}: {calculated[quote.id].rulesVersion || '—'}
+                                </div>
+                                <div>
+                                  {calculated[quote.id].vat?.treatment === 'unconfigured'
+                                    ? qv('qv_vat_unknown')
+                                    : `${qv('qv_vat_standard')} ${calculated[quote.id].vat?.rate ?? 0}% → ${calculated[quote.id].currency} ${calculated[quote.id].vat?.vat ?? 0}`}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          <p className="mb-3 text-[11px] text-text-secondary">{qv('qv_calc_hint')}</p>
 
                           <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
                             <label className="text-[10px] font-black uppercase tracking-wider text-text-secondary">

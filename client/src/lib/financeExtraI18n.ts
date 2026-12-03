@@ -232,6 +232,15 @@ export const QUOTE_VERSIONS: CompactTable = {
   qv_accept_done: ['Versiune acceptată', 'Version accepted', 'Versie geaccepteerd', 'Version angenommen', 'Version acceptée', 'Versión aceptada', 'Wersja zaakceptowana'],
   qv_error: ['Versiunea nu a putut fi salvată.', 'The version could not be saved.', 'De versie kon niet worden opgeslagen.', 'Die Version konnte nicht gespeichert werden.', 'La version n’a pas pu être enregistrée.', 'No se pudo guardar la versión.', 'Nie udało się zapisać wersji.'],
   qv_amount: ['Valoare ofertă', 'Offer amount', 'Offertebedrag', 'Angebotsbetrag', 'Montant de l’offre', 'Importe de la oferta', 'Kwota oferty'],
+  qv_calc: ['Calculează cu serverul', 'Calculate on server', 'Berekenen op server', 'Auf Server berechnen', 'Calculer sur le serveur', 'Calcular en el servidor', 'Oblicz na serwerze'],
+  qv_calc_hint: ['Prețul vine din motorul de tarifare și din regulile valabile astăzi; browserul nu calculează nimic.', 'The price comes from the pricing engine and today’s rules; the browser calculates nothing.', 'De prijs komt van de prijsmotor en de huidige regels; de browser berekent niets.', 'Der Preis kommt aus der Preis-Engine und den heutigen Regeln; der Browser rechnet nichts.', 'Le prix vient du moteur de tarification et des règles du jour ; le navigateur ne calcule rien.', 'El precio viene del motor de tarifas y de las reglas vigentes; el navegador no calcula nada.', 'Cena pochodzi z silnika wyceny i dzisiejszych zasad; przeglądarka nic nie liczy.'],
+  qv_vat_country: ['Țară TVA', 'VAT country', 'BTW-land', 'MwSt.-Land', 'Pays TVA', 'País de IVA', 'Kraj VAT'],
+  qv_vat_unknown: ['TVA de stabilit', 'VAT to be determined', 'BTW nog te bepalen', 'MwSt. festzulegen', 'TVA à déterminer', 'IVA por determinar', 'VAT do ustalenia'],
+  qv_vat_standard: ['TVA aplicat', 'VAT applied', 'BTW toegepast', 'MwSt. angewendet', 'TVA appliquée', 'IVA aplicado', 'VAT zastosowany'],
+  qv_server_price: ['Preț calculat de server', 'Price calculated by server', 'Prijs berekend door server', 'Preis vom Server berechnet', 'Prix calculé par le serveur', 'Precio calculado por el servidor', 'Cena obliczona przez serwer'],
+  qv_client_estimate: ['Estimare orientativă client', 'Client estimate', 'Schatting van de klant', 'Kundenschätzung', 'Estimation du client', 'Estimación del cliente', 'Szacunek klienta'],
+  qv_calc_no_distance: ['Lipsește distanța pentru calcul.', 'The distance is missing.', 'De afstand ontbreekt.', 'Die Entfernung fehlt.', 'La distance manque.', 'Falta la distancia.', 'Brak odległości.'],
+  qv_rules_version: ['Versiune reguli', 'Rules version', 'Regelversie', 'Regelversion', 'Version des règles', 'Versión de reglas', 'Wersja zasad'],
 };
 
 /** Readable fallback for an identifier that has no translation yet. */

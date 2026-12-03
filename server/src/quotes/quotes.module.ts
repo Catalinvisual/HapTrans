@@ -51,6 +51,7 @@ import { TripsModule } from '../trips/trips.module';
 import { ClientsModule } from '../clients/clients.module';
 import { OrdersModule } from '../orders/orders.module';
 import { InvoicesModule } from '../invoices/invoices.module';
+import { PricingModule } from '../pricing/pricing.module';
 
 @Module({
   imports: [
@@ -60,6 +61,7 @@ import { InvoicesModule } from '../invoices/invoices.module';
     ClientsModule,
     OrdersModule,
     InvoicesModule,
+    PricingModule,
     MulterModule.register({
       storage: storage,
     }),

@@ -200,18 +200,17 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
 
   const estimate = result?.estimate || null;
   const quote = result?.quote || null;
-  // When the internal cost is complete the client price is derived from that
-  // cost with a real margin (cost / (1 − margin)), from the same cost model.
-  // Otherwise the tariff-based quote is used and labelled as such.
-  const costPrice = estimate?.costComplete && Number(estimate?.recommendedPrice) > 0
-    ? Number(estimate.recommendedPrice)
+  // The client price always comes from the Pricing Engine (`/pricing/quote`).
+  // The cost estimate is internal information only: it is never turned into a
+  // selling price here, so no commercial formula is duplicated in the UI.
+  const effectivePrice = quote?.success && Number(quote?.recommendedPrice) > 0
+    ? Number(quote.recommendedPrice)
     : null;
-  const effectivePrice = costPrice ?? (quote?.success && Number(quote?.recommendedPrice) > 0 ? Number(quote.recommendedPrice) : null);
-  const priceBasis: 'cost' | 'tariff' | null = costPrice ? 'cost' : (effectivePrice ? 'tariff' : null);
+  const priceBasis: 'tariff' | null = effectivePrice !== null ? 'tariff' : null;
   const priceReady = effectivePrice !== null;
-  const effectiveMargin = costPrice ? Number(estimate?.targetMarginPercent) : (quote?.marginPercent ?? null);
-  const effectiveMin = costPrice ? Number(estimate?.minPrice) : quote?.minEstimate;
-  const effectiveMax = costPrice ? Number(estimate?.recommendedPrice) : quote?.maxEstimate;
+  const effectiveMargin = quote?.marginPercent ?? null;
+  const effectiveMin = quote?.minEstimate;
+  const effectiveMax = quote?.maxEstimate;
 
   const handlePrefill = () => {
     if (!result || !priceReady) return;
@@ -452,9 +451,9 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
                 {priceReady ? (
                   <div className="divide-y divide-border">
                     <div className="px-3 py-1.5 flex justify-between text-xs">
-                      <span className="text-text-secondary">{costPrice ? t('break_even') : t('range')}</span>
+                      <span className="text-text-secondary">{t('range')}</span>
                       <span className="font-semibold text-text">
-                        {costPrice ? fmtMoney(effectiveMin) : `${fmtMoney(effectiveMin)} – ${fmtMoney(effectiveMax)}`}
+                        {`${fmtMoney(effectiveMin)} – ${fmtMoney(effectiveMax)}`}
                       </span>
                     </div>
                     <div className="px-3 py-2 flex justify-between items-center bg-emerald-500/10">
@@ -470,7 +469,7 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
                     {priceBasis && (
                       <div className="px-3 py-1.5 flex justify-between gap-3 text-[11px] text-text-secondary">
                         <span>{t('basis')}</span>
-                        <span className="text-right font-semibold text-text">{priceBasis === 'cost' ? t('basis_cost') : t('basis_tariff')}</span>
+                        <span className="text-right font-semibold text-text">{t('basis_tariff')}</span>
                       </div>
                     )}
                   </div>

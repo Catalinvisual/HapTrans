@@ -81,6 +81,16 @@ export class QuotesController {
   }
 
   // ------------------------------------------------------------- versions
+  /** Server-side price for this request, plus the payload to freeze a version. */
+  @UseGuards(JwtAuthGuard)
+  @Post(':id/calculate')
+  calculate(@Param('id') id: string, @Body() body: any) {
+    return this.quotesService.calculateOffer(id, {
+      vatCountry: body?.vatCountry ?? null,
+      language: body?.language ?? null,
+    });
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get(':id/versions')
   listVersions(@Param('id') id: string) {

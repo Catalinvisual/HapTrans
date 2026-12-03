@@ -11,6 +11,7 @@ import { OrdersService } from '../orders/orders.service';
 import { nanoid } from 'nanoid';
 import { vatBreakdown } from '../finance/rates';
 import { customerServiceLines } from '../pricing/public-quote';
+import { QuotePricingService } from '../pricing/quote-pricing.service';
 import {
   buildQuoteSnapshot,
   formatQuoteNumber,
@@ -33,6 +34,7 @@ export class QuotesService {
     private tripsService: TripsService,
     private ordersService: OrdersService,
     private dataSource: DataSource,
+    private quotePricing: QuotePricingService,
   ) {}
 
   async findAll() {
@@ -69,6 +71,39 @@ export class QuotesService {
     const legacyEstimate = String(raw.estimatedPrice ?? '').trim();
     raw.estimatedPrice = /^\d+([.,]\d+)?$/.test(legacyEstimate) ? legacyEstimate.replace(',', '.') : null;
     if (raw.quoteLanguage) raw.quoteLanguage = resolveQuoteLanguage(raw.quoteLanguage);
+
+    // The authoritative estimate is priced here, on the server, with the same
+    // engine and rules as every other flow. A distance is required; without it
+    // there is simply no server price yet (and never a trusted one from the
+    // browser).
+    raw.priceSource = null;
+    raw.priceRulesVersion = null;
+    if (this.quotePricing && Number(raw.distanceKm) > 0) {
+      try {
+        const priced = await this.quotePricing.priceQuote(Number(raw.distanceKm), {
+          weightKg: raw.cargoWeightKg,
+          pallets: raw.numberOfPallets,
+          transportMode: raw.truckType,
+          adr: raw.adrSurcharge,
+          frigo: raw.frigoSurcharge,
+          urgent: raw.urgentSurcharge || raw.isUrgent,
+          tailLift: raw.tailLiftSurcharge,
+          night: raw.nightSurcharge,
+          weekend: raw.weekendSurcharge,
+          holiday: raw.holidaySurcharge,
+        });
+        if (priced.success && priced.net !== undefined) {
+          raw.estimatedPriceAmount = priced.net;
+          raw.estimatedPriceMin = priced.minEstimate ?? null;
+          raw.estimatedPriceMax = priced.maxEstimate ?? null;
+          raw.priceSource = 'server';
+          raw.priceRulesVersion = priced.rulesVersion ?? null;
+        }
+      } catch {
+        // A pricing failure must not block the lead: it stays without a
+        // server price, which the dispatcher can calculate later in the TMS.
+      }
+    }
 
     const quote = this.repo.create(data);
     const saved = await this.repo.save(quote);
@@ -453,6 +488,90 @@ export class QuotesService {
       ],
     );
     return rows[0];
+  }
+
+  /**
+   * Prices one quote request with the shared Pricing Engine and returns
+   * everything needed to freeze an offer version: net price, additive services,
+   * the rules and their version, and the VAT treatment for the chosen country.
+   * Nothing is written here; the dispatcher reviews the figures first.
+   */
+  async calculateOffer(id: string, options: { vatCountry?: string | null; language?: string | null } = {}) {
+    const quote = await this.repo.findOne({ where: { id } });
+    if (!quote) throw new NotFoundException('Quote not found');
+
+    const distanceKm = Number(quote.distanceKm);
+    if (!(distanceKm > 0)) {
+      return { success: false, error: 'distance_required' };
+    }
+
+    const priced = await this.quotePricing.priceQuote(distanceKm, {
+      weightKg: quote.cargoWeightKg,
+      pallets: quote.numberOfPallets,
+      transportMode: quote.truckType,
+      adr: quote.adrSurcharge,
+      frigo: quote.frigoSurcharge,
+      urgent: quote.urgentSurcharge || quote.isUrgent,
+      tailLift: quote.tailLiftSurcharge,
+      night: quote.nightSurcharge,
+      weekend: quote.weekendSurcharge,
+      holiday: quote.holidaySurcharge,
+    });
+    if (!priced.success) return priced;
+
+    const vatDate = new Date().toISOString().slice(0, 10);
+    const found = await this.vatRuleFor(options?.vatCountry ? String(options.vatCountry) : null, vatDate);
+    const vat = vatBreakdown(priced.net, found.rule, 'net');
+    const vatTreatment = !found.rule
+      ? 'unconfigured'
+      : found.rule.reverseCharge ? 'reverse_charge' : 'standard';
+
+    const validityDays = priced.settings?.quoteValidityDays ?? null;
+    const validUntil = validityDays
+      ? new Date(new Date().getTime() + Number(validityDays) * 86400000).toISOString().slice(0, 10)
+      : null;
+
+    const versionPayload = {
+      price: { net: priced.net },
+      currency: priced.currency,
+      validityDays,
+      validUntil,
+      paymentTermsDays: priced.settings?.paymentTermsDays ?? null,
+      services: priced.services,
+      language: resolveQuoteLanguage(options?.language ?? (quote as any).quoteLanguage),
+      vatCountry: found.rule ? String(options?.vatCountry).toUpperCase() : null,
+      vatDate,
+      pricing: {
+        rulesVersion: priced.rulesVersion,
+        rulesSource: priced.rulesSource,
+        settings: priced.settings ?? null,
+        breakdown: priced.breakdown ?? null,
+        recommendedPrice: priced.net,
+      },
+    };
+
+    return {
+      success: true,
+      net: priced.net,
+      currency: priced.currency,
+      services: priced.services,
+      breakdown: priced.breakdown,
+      rulesVersion: priced.rulesVersion,
+      rulesSource: priced.rulesSource,
+      unconfigured: priced.unconfigured,
+      disabled: priced.disabled,
+      vat: {
+        net: vatTreatment === 'unconfigured' ? priced.net : vat.net,
+        vat: vatTreatment === 'unconfigured' ? null : vat.vat,
+        gross: vatTreatment === 'unconfigured' ? null : vat.gross,
+        rate: vatTreatment === 'unconfigured' ? null : (vat.rate ?? 0),
+        treatment: vatTreatment,
+        reason: vatTreatment === 'unconfigured' ? found.reason : (vatTreatment === 'reverse_charge' ? 'reverse_charge' : 'standard_rate'),
+        country: found.rule ? String(options?.vatCountry).toUpperCase() : null,
+        date: vatDate,
+      },
+      versionPayload,
+    };
   }
 
   /** The version the customer accepted, if any. */

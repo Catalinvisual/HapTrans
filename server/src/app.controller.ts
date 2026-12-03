@@ -5,7 +5,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { v2 as cloudinary } from 'cloudinary';
 import { UsersService } from './users/users.service';
 import { RoutingService } from './routing/routing.service';
-import { truckCostProfile } from './finance/cost-model';
+import { averageFleetCostPerKm } from './pricing/fleet-cost';
 import { PricingService } from './pricing/pricing.service';
 import { PricingRulesService } from './pricing/pricing-rules.service';
 import { toPublicQuote, toPublicTariffSettings } from './pricing/public-quote';
@@ -213,7 +213,7 @@ export class AppController {
         missingRules: resolved.missingRequired,
       };
     }
-    const fleetCostPerKm = await this.fleetCostPerKm();
+    const fleetCostPerKm = await averageFleetCostPerKm(this.em as any);
     return this.pricingService.computeQuote(resolved.settings, distanceKm, body, fleetCostPerKm, {
       version: resolved.version,
       source: resolved.source,
@@ -310,17 +310,4 @@ export class AppController {
    * quote below the fleet's own cost. `null` when no truck has a configured
    * rate — then only the tariff applies (never an invented default).
    */
-  private async fleetCostPerKm(): Promise<number | null> {
-    try {
-      const rows: any[] = await this.em.query('SELECT "costPerKm"::float AS cost_per_km FROM trucks');
-      const rates = rows
-        .map(r => truckCostProfile({ costPerKm: r.cost_per_km }))
-        .filter(p => p.rateSource === 'configured')
-        .map(p => p.ratePerKm);
-      if (!rates.length) return null;
-      return Math.round((rates.reduce((s, r) => s + r, 0) / rates.length) * 100) / 100;
-    } catch {
-      return null;
-    }
-  }
 }

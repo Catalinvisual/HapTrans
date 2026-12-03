@@ -9,6 +9,7 @@ import { ResendService } from '../email/resend.service';
 import { ClientsService } from '../clients/clients.service';
 import { TripsService } from '../trips/trips.service';
 import { OrdersService } from '../orders/orders.service';
+import { QuotePricingService } from '../pricing/quote-pricing.service';
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -85,6 +86,7 @@ describe('QuotesService', () => {
         { provide: ClientsService, useValue: clientsService },
         { provide: TripsService, useValue: tripsService },
         { provide: OrdersService, useValue: ordersService },
+        { provide: QuotePricingService, useValue: { priceQuote: jest.fn(async () => ({ success: false })) } },
       ],
     }).compile();
 

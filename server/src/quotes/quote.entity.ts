@@ -104,6 +104,14 @@ export class QuoteRequest {
   @Column({ nullable: true })
   estimateSource: string;
 
+  /** `server` when `estimatedPrice*` was produced by the Pricing Engine. */
+  @Column({ nullable: true })
+  priceSource: string;
+
+  /** Version of the pricing rules used for that server price. */
+  @Column({ nullable: true })
+  priceRulesVersion: string;
+
   /** Language the customer chose for the offer document. */
   @Column({ nullable: true })
   quoteLanguage: string;

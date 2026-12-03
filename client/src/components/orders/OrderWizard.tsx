@@ -732,11 +732,11 @@ export default function OrderWizard({
         costComplete: Boolean(costRes?.costComplete),
         missingFields: costRes?.missingFields || [],
         truckLabel: costRes?.truck?.plate || null,
-        priceRange: costRes?.costComplete && Number(costRes.recommendedPrice) > 0
-          ? { min: Number(costRes.minPrice), max: Number(costRes.recommendedPrice), recommended: Number(costRes.recommendedPrice), margin: Number(costRes.targetMarginPercent), basis: 'cost' as const }
-          : priceRes?.success
-            ? { min: priceRes.minEstimate, max: priceRes.maxEstimate, recommended: priceRes.recommendedPrice, margin: priceRes.marginPercent, basis: 'tariff' as const }
-            : null,
+        // One pricing source for every flow: the client price comes from the
+        // Pricing Engine, never from a second formula over the internal cost.
+        priceRange: priceRes?.success
+          ? { min: priceRes.minEstimate, max: priceRes.maxEstimate, recommended: priceRes.recommendedPrice, margin: priceRes.marginPercent, basis: 'tariff' as const }
+          : null,
         agreedPrice,
         profit: totalCost !== null && agreedPrice > 0 ? agreedPrice - totalCost : null,
       });

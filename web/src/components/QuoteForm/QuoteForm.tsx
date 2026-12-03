@@ -69,6 +69,8 @@ const QuoteForm = () => {
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [openSelect, setOpenSelect] = useState<'truckType' | 'contactMethod' | null>(null);
   const [surchargesApplied, setSurchargesApplied] = useState<any>(null);
+  // The quote as stored by the server: its price is the authoritative one.
+  const [confirmed, setConfirmed] = useState<any>(null);
 
   const getLabel = (roText: string, enText: string, nlText: string, deText: string, frText: string, esText: string, plText?: string) => {
     if (lang === 'RO') return roText;
@@ -251,6 +253,8 @@ const QuoteForm = () => {
         throw new Error('Failed to submit quote');
       }
       
+      const saved = await res.json().catch(() => null);
+      setConfirmed(saved);
       setStatus('success');
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -276,6 +280,20 @@ const QuoteForm = () => {
           <CheckCircle className="w-12 h-12 text-white" />
         </div>
         <h3>{t('quoteSuccess')}</h3>
+        {confirmed?.estimatedPriceAmount != null && (
+          <p style={{ margin: '0.5rem 0 1rem', color: 'var(--text-secondary)' }}>
+            {getLabel(
+              'Preț confirmat de server:',
+              'Price confirmed by our system:',
+              'Prijs bevestigd door onze systemen:',
+              'Preis von unserem System bestätigt:',
+              'Prix confirmé par notre système :',
+              'Precio confirmado por nuestro sistema:',
+              'Cena potwierdzona przez nasz system:',
+            )}{' '}
+            <b>{fmtMoney(Number(confirmed.estimatedPriceAmount))}</b>
+          </p>
+        )}
         <button onClick={() => setStatus('idle')} className={styles.btnSecondary}>
           {t('sendAnotherQuote')}
         </button>

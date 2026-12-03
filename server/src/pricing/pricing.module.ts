@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PricingService } from './pricing.service';
 import { PricingRulesService } from './pricing-rules.service';
 import { PricingController } from './pricing.controller';
+import { QuotePricingService } from './quote-pricing.service';
 
 /**
  * Pricing Engine module.
@@ -12,7 +13,7 @@ import { PricingController } from './pricing.controller';
  */
 @Module({
   controllers: [PricingController],
-  providers: [PricingService, PricingRulesService],
-  exports: [PricingService, PricingRulesService],
+  providers: [PricingService, PricingRulesService, QuotePricingService],
+  exports: [PricingService, PricingRulesService, QuotePricingService],
 })
 export class PricingModule {}

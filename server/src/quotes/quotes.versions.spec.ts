@@ -14,6 +14,7 @@ describe('QuotesService offer versions', () => {
   let clientsService: any;
   let dataSource: any;
   let manager: any;
+  let quotePricing: any;
   let query: jest.Mock;
   let quote: any;
 
@@ -40,6 +41,7 @@ describe('QuotesService offer versions', () => {
 
   beforeEach(() => {
     quote = makeQuote();
+    quotePricing = { priceQuote: jest.fn(async () => ({ success: false })) };
     query = jest.fn(async (sql: string, params?: any[]) => {
       if (sql.includes('COALESCE(MAX(version)')) return [{ max: 0 }];
       if (sql.includes('INSERT INTO quote_number_seq')) return [{ lastNumber: 7 }];
@@ -85,6 +87,7 @@ describe('QuotesService offer versions', () => {
       { findByTripNumber: jest.fn(), create: jest.fn(), assignOrders: jest.fn() } as any,
       ordersService as any,
       dataSource as any,
+      quotePricing as any,
     );
   });
 
@@ -194,6 +197,62 @@ describe('QuotesService offer versions', () => {
     });
   });
 
+  describe('calculateOffer', () => {
+    const priced = {
+      success: true, net: 2000, currency: 'EUR',
+      minEstimate: 2000, maxEstimate: 2200,
+      rulesVersion: 'rules-v1', rulesSource: 'database',
+      settings: { quoteValidityDays: 14, paymentTermsDays: null, profitMarginPercent: 15 },
+      breakdown: [{ key: 'transport', amount: 1900 }, { key: 'adr', amount: 100 }],
+      services: [{ key: 'transport', amount: 1900 }, { key: 'adr', amount: 100 }],
+      unconfigured: [], disabled: [],
+    };
+
+    it('prices the request and returns a frozen-version payload', async () => {
+      quote = makeQuote({ distanceKm: '2100' });
+      quoteRepo.findOne.mockResolvedValue(quote);
+      quotePricing.priceQuote.mockResolvedValue(priced);
+
+      const result: any = await service.calculateOffer('q-1', { vatCountry: 'NL', language: 'nl' });
+
+      expect(result.success).toBe(true);
+      expect(result.net).toBe(2000);
+      expect(result.rulesVersion).toBe('rules-v1');
+      expect(result.vat).toMatchObject({ vat: 420, gross: 2420, rate: 21, treatment: 'standard', country: 'NL' });
+      expect(result.versionPayload).toMatchObject({
+        price: { net: 2000 },
+        currency: 'EUR',
+        validityDays: 14,
+        paymentTermsDays: null,
+        language: 'nl',
+        vatCountry: 'NL',
+      });
+      expect(result.versionPayload.pricing.rulesVersion).toBe('rules-v1');
+      expect(result.versionPayload.pricing.settings.profitMarginPercent).toBe(15);
+      expect(result.versionPayload.services.reduce((s: number, l: any) => s + l.amount, 0)).toBe(2000);
+    });
+
+    it('leaves VAT unconfigured when the country has no rule', async () => {
+      quote = makeQuote({ distanceKm: '2100' });
+      quoteRepo.findOne.mockResolvedValue(quote);
+      quotePricing.priceQuote.mockResolvedValue(priced);
+
+      const result: any = await service.calculateOffer('q-1', { vatCountry: 'IT' });
+
+      expect(result.vat).toMatchObject({ vat: null, gross: null, rate: null, treatment: 'unconfigured' });
+      expect(result.vat.reason).toBe('no_vat_rule_for_country_and_date');
+      expect(result.versionPayload.vatCountry).toBeNull();
+    });
+
+    it('does not price a request without a distance', async () => {
+      quote = makeQuote({ distanceKm: null });
+      quoteRepo.findOne.mockResolvedValue(quote);
+      const result: any = await service.calculateOffer('q-1');
+      expect(result).toEqual({ success: false, error: 'distance_required' });
+      expect(quotePricing.priceQuote).not.toHaveBeenCalled();
+    });
+  });
+
   describe('accepting a version', () => {
     it('marks one version accepted and supersedes the others', async () => {
       query.mockImplementation(async (sql: string) => {
@@ -282,6 +341,47 @@ describe('QuotesService offer versions', () => {
       const saved = quoteRepo.create.mock.calls[0][0];
       expect(saved.clientEstimateAmount).toBe(310);
       expect(saved.estimatedPriceAmount).toBeNull();
+    });
+
+    it('prices the request on the server and never trusts the client figure', async () => {
+      quote = makeQuote({ distanceKm: '2100', clientEstimateAmount: 1 });
+      quoteRepo.findOne.mockResolvedValue(quote);
+      quotePricing.priceQuote.mockResolvedValue({
+        success: true, net: 2000, minEstimate: 2000, maxEstimate: 2200,
+        currency: 'EUR', rulesVersion: 'rules-v1', rulesSource: 'database',
+      });
+
+      await service.create({
+        companyName: 'Acme',
+        email: 'ana@acme.test',
+        distanceKm: '2100',
+        cargoWeightKg: '12000',
+        numberOfPallets: '12',
+        clientEstimateAmount: '1',
+      } as any);
+
+      const saved = quoteRepo.create.mock.calls[0][0];
+      expect(quotePricing.priceQuote).toHaveBeenCalledWith(2100, expect.objectContaining({ weightKg: '12000', pallets: '12' }));
+      expect(saved.estimatedPriceAmount).toBe(2000);
+      expect(saved.estimatedPriceMin).toBe(2000);
+      expect(saved.estimatedPriceMax).toBe(2200);
+      expect(saved.priceSource).toBe('server');
+      expect(saved.priceRulesVersion).toBe('rules-v1');
+      // The visitor's number stays an estimate, never the price.
+      expect(saved.clientEstimateAmount).toBe(1);
+    });
+
+    it('keeps the lead when pricing fails, without inventing a price', async () => {
+      quotePricing.priceQuote.mockResolvedValue({ success: false, error: 'pricing_rules_incomplete' });
+
+      await service.create({
+        companyName: 'Acme', email: 'ana@acme.test', distanceKm: '2100', clientEstimateAmount: '310',
+      } as any);
+
+      const saved = quoteRepo.create.mock.calls[0][0];
+      expect(saved.estimatedPriceAmount).toBeNull();
+      expect(saved.priceSource).toBeNull();
+      expect(saved.clientEstimateAmount).toBe(310);
     });
 
     it('stores no estimate when the form sent none', async () => {
