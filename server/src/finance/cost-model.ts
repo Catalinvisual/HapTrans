@@ -441,6 +441,11 @@ export function driverCost(
     if (!(rate > 0)) {
       return { cost: null, basis: 'unavailable', rate: null, formula: '', missingFields: ['payRate'] };
     }
+    // A revenue percentage without a revenue is unknown, not zero: quoting a
+    // zero driver cost would silently inflate the trip profit.
+    if (!(ctx.revenue > 0)) {
+      return { cost: null, basis: 'unavailable', rate, formula: '', missingFields: ['revenue'] };
+    }
     return {
       cost: round2(ctx.revenue * (rate / 100)), basis: 'percent', rate,
       formula: `${rate}% × ${round2(ctx.revenue)} €`, missingFields: [],
@@ -505,14 +510,24 @@ export interface OverheadRates {
  * basis is zero yields `null` (no allocation) instead of inventing a rate.
  * Overhead is never assigned in full to a single trip.
  */
-export function overheadRates(total: number, basis: OverheadBasisTotals): OverheadRates {
+export function overheadRates(
+  total: number,
+  basis: OverheadBasisTotals,
+  method: OverheadAllocationMethod = 'per_km',
+): OverheadRates {
   const amount = num(total);
+  const perKm = basis.km > 0 ? round2(amount / basis.km) : null;
+  const perTrip = basis.trips > 0 ? round2(amount / basis.trips) : null;
+  const perRevenueUnit = basis.revenue > 0 ? round2(amount / basis.revenue) : null;
+  // The rate actually used follows the requested method; a method whose basis
+  // is empty yields null instead of falling back to another method.
+  const appliedRate = method === 'per_trip' ? perTrip : method === 'per_revenue' ? perRevenueUnit : perKm;
   return {
-    method: 'per_km',
-    perKm: basis.km > 0 ? round2(amount / basis.km) : null,
-    perTrip: basis.trips > 0 ? round2(amount / basis.trips) : null,
-    perRevenueUnit: basis.revenue > 0 ? round2(amount / basis.revenue) : null,
-    appliedRate: basis.km > 0 ? round2(amount / basis.km) : null,
+    method,
+    perKm,
+    perTrip,
+    perRevenueUnit,
+    appliedRate,
   };
 }
 

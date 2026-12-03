@@ -57,9 +57,11 @@ export class PricingService {
     const dist = Number(distanceKm) || 0;
     const weight = Number(body?.weightKg) || 5000;
     const pallets = Number(body?.pallets) || 10;
-    const mode: TransportMode = ['ftl', 'groupage', 'express'].includes(body?.mode)
-      ? body.mode
-      : (pallets <= 5 ? 'groupage' : 'ftl');
+    // Transport mode is a business classification, not a pallet count: an
+    // explicit selection (or the transport type already stored on the order)
+    // always wins. The pallet heuristic is a last resort and is flagged.
+    const resolvedMode = this.resolveTransportMode(body, pallets, settings);
+    const mode: TransportMode = resolvedMode.mode;
 
     // ------------------------------------------------------------------ rates
     // `minPricePerKm` is the historical name of the COMMERCIAL RATE per km
@@ -77,12 +79,22 @@ export class PricingService {
     const handlingFee = Number(settings?.handlingFee) || 0;
 
     const requestedMargin = body?.profitMarginPercent;
-    const profitMarginPercent =
+    const requestedMarginPercent =
       requestedMargin !== undefined && requestedMargin !== null && Number.isFinite(Number(requestedMargin))
         ? Math.max(0, Number(requestedMargin))
         : (has(settings?.profitMarginPercent) ? Number(settings.profitMarginPercent) : 15);
-    // Report the margin actually applied, not the requested one.
-    const effectiveMarginPercent = Math.min(95, Math.max(0, profitMarginPercent));
+    // The margin is capped at 95% because the formula divides by (1 − margin).
+    // The cap is never silent: the requested value and the applied value are
+    // both returned, with a warning the UI can show.
+    const MAX_MARGIN_PERCENT = 95;
+    const effectiveMarginPercent = Math.min(MAX_MARGIN_PERCENT, Math.max(0, requestedMarginPercent));
+    const marginCap = requestedMarginPercent > MAX_MARGIN_PERCENT
+      ? {
+        requestedPercent: requestedMarginPercent,
+        maxPercent: MAX_MARGIN_PERCENT,
+        appliedPercent: effectiveMarginPercent,
+      }
+      : null;
     const marginRate = effectiveMarginPercent / 100;
     const applyMargin = (net: number) => (marginRate >= 1 ? net : net / (1 - marginRate));
 
@@ -199,11 +211,14 @@ export class PricingService {
       minEstimate,
       maxEstimate,
       marginPercent: effectiveMarginPercent,
+      marginRequestedPercent: requestedMarginPercent,
+      marginCap,
       currency: 'EUR',
       // `pricingBasis` keeps its historical values for existing consumers.
       pricingBasis: bindingFloor === 'cost_floor' ? 'cost_floor' : 'tariff',
       floorApplied: bindingFloor,
       transportMode: mode,
+      transportModeSource: resolvedMode.source,
       handlingApplied: handling > 0,
       netCommercial,
       priceBeforeFloors,
@@ -216,7 +231,11 @@ export class PricingService {
       // This endpoint prices from the commercial tariff; it is not a complete
       // trip cost calculation. Callers must not present it as one.
       costComplete: false,
-      warnings: fleetCost === null ? ['no_fleet_cost_rate'] : [],
+      warnings: [
+        ...(resolvedMode.inferred ? ['transport_mode_inferred'] : []),
+        ...(marginCap ? ['margin_capped'] : []),
+        ...(fleetCost === null ? ['no_fleet_cost_rate'] : []),
+      ],
       // Additive lines: transport + surcharges + services + margin + floor
       // adjustment = final price. Subtotal and volume effect are reported
       // separately so the breakdown is never double counted.
@@ -232,6 +251,33 @@ export class PricingService {
         special.map((line) => [line.key, line.amount]),
       ) as Record<string, number>,
     };
+  }
+
+  /** Canonical transport mode, tolerant of the legacy spellings in orders. */
+  private normalizeMode(value: unknown): TransportMode | null {
+    const key = String(value ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+    if (['ftl', 'fcl', 'full', 'full truck', 'full truckload', 'dedicated', 'complettladung', 'camion complet'].includes(key)) return 'ftl';
+    if (['ltl', 'groupage', 'grupaj', 'sammelgut', 'partial', 'less than truckload'].includes(key)) return 'groupage';
+    if (['express', 'expres', 'urgent'].includes(key)) return 'express';
+    return null;
+  }
+
+  /**
+   * Mode precedence: explicit request → stored order transport type →
+   * configured default → pallet heuristic (flagged). Never silently guess.
+   */
+  private resolveTransportMode(
+    body: any,
+    pallets: number,
+    settings: any,
+  ): { mode: TransportMode; source: 'request' | 'transportType' | 'settings' | 'pallets'; inferred: boolean } {
+    const fromRequest = this.normalizeMode(body?.transportMode) || this.normalizeMode(body?.mode);
+    if (fromRequest) return { mode: fromRequest, source: 'request', inferred: false };
+    const fromOrder = this.normalizeMode(body?.transportType);
+    if (fromOrder) return { mode: fromOrder, source: 'transportType', inferred: false };
+    const configured = this.normalizeMode(settings?.defaultTransportMode);
+    if (configured) return { mode: configured, source: 'settings', inferred: false };
+    return { mode: pallets <= 5 ? 'groupage' : 'ftl', source: 'pallets', inferred: true };
   }
 
   private palletFactor(settings: any, pallets: number): { band: string; multiplier: number } {

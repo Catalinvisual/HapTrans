@@ -697,6 +697,9 @@ export default function OrderWizard({
           distanceKm,
           weightKg: totalWeightKg || 5000,
           pallets: totalPallets || 10,
+          // The selected transport type is the business classification; the
+          // engine must not infer FTL/groupage from the pallet count.
+          transportMode: normalizeTransportType(form.transportType),
           adr: hasAdr,
           urgent: form.priority === 'critical',
           profitMarginPercent: estimateMargin === '' ? undefined : Number(estimateMargin),

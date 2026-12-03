@@ -355,6 +355,22 @@ export class FinanceService {
     };
   }
 
+  /** Maps a trailer row to the central cost-model input (one mapping, all uses). */
+  private trailerProfileInput(trailer: any) {
+    return {
+      purchasePrice: trailer.purchase_price,
+      residualValue: trailer.residual_value,
+      depreciationMonths: trailer.depreciation_months,
+      leasingMonthly: trailer.leasing_monthly,
+      insuranceMonthly: trailer.insurance_monthly,
+      apkCostAnnual: trailer.apk_cost_annual,
+      parkingMonthly: trailer.parking_monthly,
+      tireCostPerKm: trailer.tire_per_km,
+      maintenanceCostPerKm: trailer.maintenance_per_km,
+      fridgeCostPerDay: trailer.fridge_cost_per_day,
+    };
+  }
+
   private async loadDrivers(companyId?: string | null): Promise<any[]> {
     void companyId; // drivers have no company column in the legacy schema
     return this.dataSource.query(
@@ -1250,7 +1266,10 @@ export class FinanceService {
     const tollCost = body?.tollCost === undefined || body?.tollCost === null
       ? null
       : round2(num(body.tollCost));
-    if (tollCost === null) estimatedFields.push('tollCost');
+    if (tollCost === null) {
+      estimatedFields.push('tollCost');
+      missingFields.push('tollCost');
+    }
 
     let driver: DriverCostLine | null = null;
     if (body?.driverId) {
@@ -1315,10 +1334,141 @@ export class FinanceService {
       missingFields.push('driverId');
     }
 
+    // ---- trailer (a separate asset, never inside the truck's €/km) --------
+    let trailerCost: number | null = null;
+    const trailerLines: Array<{ key: string; amount: number | null; basis?: string }> = [];
+    if (body?.trailerId) {
+      const trailers = await this.loadTrailers(companyId);
+      const selected = trailers.find((r) => r.id === body.trailerId);
+      if (!selected) {
+        missingFields.push('trailerId');
+      } else {
+        const trailerProfile = trailerCostProfile(this.trailerProfileInput(selected));
+        const variableComplete = trailerProfile.variable.missingFields.length === 0;
+        const variable = variableComplete && distanceKm > 0 && trailerProfile.variable.totalPerKm !== null
+          ? round2(distanceKm * trailerProfile.variable.totalPerKm)
+          : null;
+        const fixed = trailerProfile.fixed.perDay !== null && tripDays !== null
+          ? round2(trailerProfile.fixed.perDay * tripDays)
+          : null;
+        const fridge = body?.fridge === true
+          ? (trailerProfile.fridgeCostPerDay !== null && tripDays !== null
+            ? round2(trailerProfile.fridgeCostPerDay * tripDays)
+            : null)
+          : 0;
+        if (variable === null) missingFields.push('trailer.tireCostPerKm/maintenanceCostPerKm');
+        if (fixed === null) missingFields.push('trailer.fixedCostPerDay');
+        if (fridge === null) missingFields.push('trailer.fridgeCostPerDay');
+        trailerLines.push(
+          { key: 'trailer_variable', amount: variable, basis: `${round2(distanceKm)} km × ${trailerProfile.variable.totalPerKm ?? '—'} €/km` },
+          { key: 'trailer_fixed', amount: fixed, basis: `${tripDays ?? 0} days × ${trailerProfile.fixed.perDay ?? '—'} €/day` },
+        );
+        if (fridge !== null && fridge > 0) {
+          trailerLines.push({ key: 'trailer_fridge', amount: fridge, basis: `${tripDays ?? 0} days × ${trailerProfile.fridgeCostPerDay} €/day` });
+        }
+        trailerCost = variable !== null && fixed !== null && fridge !== null
+          ? round2(variable + fixed + fridge)
+          : null;
+      }
+    }
+
+    // ---- overhead (opt-in: allocated from recorded expenses over a period) -
+    let overheadCost: number | null = null;
+    let overhead: any = null;
+    const overheadRequested = body?.includeOverhead === true || body?.overheadMethod !== undefined;
+    if (overheadRequested) {
+      const allowed = ['per_km', 'per_trip', 'per_revenue'];
+      const method = allowed.includes(body?.overheadMethod) ? body.overheadMethod : 'per_km';
+      const periodDays = Math.min(366, Math.max(1, Math.round(num(body?.overheadPeriodDays) || 30)));
+      const periodTo = new Date();
+      periodTo.setHours(23, 59, 59, 999);
+      const periodFrom = new Date(periodTo);
+      periodFrom.setDate(periodFrom.getDate() - (periodDays - 1));
+      periodFrom.setHours(0, 0, 0, 0);
+      const [overheadExpenses, periodTrips] = await Promise.all([
+        this.loadExpenses({ from: periodFrom, to: periodTo }),
+        this.loadTrips({ from: periodFrom, to: periodTo }, {}, companyId),
+      ]);
+      const overheadTotal = round2(overheadExpenses.reduce((s: number, e: any) => s + num(e.amount), 0));
+      const basis = {
+        km: round2(periodTrips.reduce((s: number, t: any) => s + num(t.distance), 0)),
+        trips: periodTrips.length,
+        revenue: round2(periodTrips.reduce((s: number, t: any) => s + num(t.revenue ?? t.revenue_amount), 0)),
+      };
+      const rates = overheadRates(overheadTotal, basis, method);
+      const rate = overheadRateFor(method, rates);
+      const revenueBase = num(body?.revenue);
+      const appliedBasis = method === 'per_trip'
+        ? 1
+        : method === 'per_revenue'
+          ? (revenueBase > 0 ? revenueBase : null)
+          : distanceKm;
+      if (overheadTotal <= 0) missingFields.push('overhead.total');
+      if (rate === null || appliedBasis === null || !(appliedBasis > 0)) {
+        missingFields.push(method === 'per_revenue' ? 'overhead.revenue' : method === 'per_trip' ? 'overhead.basis.trips' : 'overhead.basis.km');
+      } else {
+        overheadCost = round2(rate * appliedBasis);
+      }
+      if (body?.overheadPeriodDays === undefined) estimatedFields.push('overheadPeriod');
+      overhead = {
+        method,
+        periodDays,
+        total: overheadTotal,
+        basis,
+        rate,
+        amount: overheadCost,
+      };
+    }
+
     const total = vehicleCost === null
       ? null
-      : round2(vehicleCost + num(tollCost) + num(driver?.value));
-    const costComplete = total !== null && tollCost !== null && driver !== null && driver.value !== null;
+      : round2(vehicleCost + num(tollCost) + num(driver?.value) + num(trailerCost) + num(overheadCost));
+    const costComplete = total !== null && tollCost !== null && driver !== null && driver.value !== null
+      && (!body?.trailerId || trailerCost !== null)
+      && (!overheadRequested || overheadCost !== null);
+
+    // Explicit cost lines: every component is visible, and `counted` tells
+    // whether its amount is already part of the total (a component inside an
+    // all-in €/km is shown for transparency but never added twice).
+    const costLines = [
+      {
+        key: 'vehicle',
+        amount: vehicleCost,
+        counted: profile.rateIncludesFixedCost && vehicleCost !== null,
+        basis: profile.rateIncludesFixedCost
+          ? `${round2(distanceKm)} km × ${profile.ratePerKm} €/km (all-in)`
+          : 'fuel + maintenance + fixed days',
+      },
+      {
+        key: 'fuel',
+        amount: fuelCost,
+        counted: !profile.rateIncludesFixedCost && fuelCost !== null,
+        includedIn: profile.rateIncludesFixedCost ? 'vehicle' : null,
+        basis: `${round2(distanceKm)} km × ${profile.fuelCostPerKm ?? '—'} €/km`,
+      },
+      {
+        key: 'maintenance',
+        amount: maintenanceCost,
+        counted: !profile.rateIncludesFixedCost && maintenanceCost !== null,
+        includedIn: profile.rateIncludesFixedCost ? 'vehicle' : null,
+        basis: `${round2(distanceKm)} km × ${profile.maintenanceCostPerKm ?? '—'} €/km`,
+      },
+      {
+        key: 'fixed',
+        amount: fixedCost,
+        counted: !profile.rateIncludesFixedCost && fixedCost !== null,
+        includedIn: profile.rateIncludesFixedCost ? 'vehicle' : null,
+        basis: `${tripDays ?? 0} days × ${profile.fixedCostPerDay ?? '—'} €/day`,
+      },
+      { key: 'tolls', amount: tollCost, counted: tollCost !== null },
+      { key: 'driver', amount: driver?.value ?? null, counted: (driver?.value ?? null) !== null, basis: driver?.formula || null },
+      ...trailerLines.map((line) => ({ ...line, counted: trailerCost !== null, includedIn: null })),
+      { key: 'overhead', amount: overheadCost, counted: overheadCost !== null, includedIn: null, basis: overhead ? `rate ${overhead.rate} × basis (${overhead.method})` : null },
+    ];
+
+    const costQuality: 'complete' | 'partial' | 'unavailable' = total === null
+      ? 'unavailable'
+      : costComplete ? 'complete' : 'partial';
 
     return {
       meta: { modelVersion: COST_MODEL_VERSION, generatedAt: new Date() },
@@ -1332,8 +1482,12 @@ export class FinanceService {
         tolls: { value: tollCost },
         driver: driver || { value: null, basis: 'unavailable', formula: '', missingFields: ['driverId'] },
       },
+      trailer: body?.trailerId ? { id: body.trailerId, cost: trailerCost } : null,
+      overhead,
       total,
       costComplete,
+      costQuality,
+      lines: costLines,
       costPerKm: total !== null && distanceKm > 0 ? round2(total / distanceKm) : null,
       minPrice: costComplete ? total : null,
       recommendedPrice: total !== null ? sellingPriceForMargin(total, targetMargin) : null,
