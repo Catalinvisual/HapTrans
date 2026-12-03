@@ -51,11 +51,12 @@ const QuoteForm = () => {
     temperatureRequired: '',
     isUrgent: false,
     notes: '',
-    // `estimatedPrice` is display-only; the numbers below are what we submit.
+    // `estimatedPrice` is display-only. The numbers below are submitted as the
+    // client's own estimate — the server never treats them as a quoted price.
     estimatedPrice: '',
-    estimatedPriceMin: '',
-    estimatedPriceMax: '',
-    estimatedPriceAmount: '',
+    clientEstimateMin: '',
+    clientEstimateMax: '',
+    clientEstimateAmount: '',
     quoteLanguage: '',
     distanceKm: '',
     hasCalculation: false, calculationTimestamp: 0,
@@ -186,9 +187,9 @@ const QuoteForm = () => {
         setFormData(prev => ({
           ...prev,
           estimatedPrice: `${fmtMoney(data.minEstimate)} – ${fmtMoney(data.maxEstimate)}`,
-          estimatedPriceMin: String(data.minEstimate),
-          estimatedPriceMax: String(data.maxEstimate),
-          estimatedPriceAmount: String(data.price?.net ?? data.recommendedPrice ?? ''),
+          clientEstimateMin: String(data.minEstimate),
+          clientEstimateMax: String(data.maxEstimate),
+          clientEstimateAmount: String(data.price?.net ?? data.recommendedPrice ?? ''),
           quoteLanguage: String(lang || 'en').toLowerCase(),
           hasCalculation: true
         }));
@@ -228,6 +229,7 @@ const QuoteForm = () => {
         // The formatted range is for display only; the numeric estimate fields
         // and the chosen language are what the server stores.
         if (key === 'estimatedPrice' || key === 'calculationTimestamp' || key === 'quoteLanguage') return;
+        if (key.startsWith('clientEstimate') && value === '') return;
         if (key === 'truckType' && value) {
           data.append(key, t(value as any));
         } else {
@@ -257,7 +259,7 @@ const QuoteForm = () => {
         companyName: '', contactPerson: '', phone: '', email: '', preferredContactMethod: 'email', loadingLocation: '', unloadingLocation: '',
         loadingDate: '', loadingTime: '', unloadingDate: '', unloadingTime: '',
         cargoType: '', cargoWeightKg: '', numberOfPallets: '', cargoVolumeM3: '',
-        truckType: '', temperatureRequired: '', isUrgent: false, notes: '', estimatedPrice: '', estimatedPriceMin: '', estimatedPriceMax: '', estimatedPriceAmount: '', quoteLanguage: '', distanceKm: '', hasCalculation: false, calculationTimestamp: 0,
+        truckType: '', temperatureRequired: '', isUrgent: false, notes: '', estimatedPrice: '', clientEstimateMin: '', clientEstimateMax: '', clientEstimateAmount: '', quoteLanguage: '', distanceKm: '', hasCalculation: false, calculationTimestamp: 0,
         adrSurcharge: false, frigoSurcharge: false, urgentSurcharge: false, tailLiftSurcharge: false
       });
       setAttachment(null);

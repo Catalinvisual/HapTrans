@@ -282,7 +282,17 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot): string {
   const s = snapshot;
   const title = `${L.title} ${s.quoteNumber} · v${s.version}`;
   const serviceLabel = (key: string) => SERVICE_LABELS[key]?.[language] || key;
-  const rows = (s.services || [])
+  // A customer document must never show lines that contradict its total. New
+  // snapshots are additive by construction; an older snapshot whose stored
+  // lines do not reconcile is printed as one all-in line instead of exposing
+  // the internal margin. The snapshot itself is not touched.
+  const storedLines = s.services || [];
+  const storedSum = Math.round(storedLines.reduce((sum, line) => sum + Number(line.amount || 0), 0) * 100) / 100;
+  const net = s.price?.net === null || s.price?.net === undefined ? null : Math.round(Number(s.price.net) * 100) / 100;
+  const printable = net === null || storedSum === net
+    ? storedLines
+    : [{ key: 'transport', amount: net }];
+  const rows = printable
     .map((line) => `<tr><td>${escapeHtml(serviceLabel(line.key))}</td><td class="right">${escapeHtml(money(line.amount, s.currency))}</td></tr>`)
     .join('');
   const vatLabel = s.price.vatTreatment === 'unconfigured'

@@ -10,6 +10,7 @@ import { TripsService } from '../trips/trips.service';
 import { OrdersService } from '../orders/orders.service';
 import { nanoid } from 'nanoid';
 import { vatBreakdown } from '../finance/rates';
+import { customerServiceLines } from '../pricing/public-quote';
 import {
   buildQuoteSnapshot,
   formatQuoteNumber,
@@ -50,9 +51,21 @@ export class QuotesService {
       return Number.isFinite(n) ? n : null;
     };
     const raw = data as any;
-    for (const field of ['estimatedPriceAmount', 'estimatedPriceMin', 'estimatedPriceMax']) {
-      raw[field] = numeric(raw[field]);
-    }
+
+    // Anything arriving on the public form is a client estimate, never a price.
+    // It goes to the `clientEstimate*` columns and can never be inherited by an
+    // order; `estimatedPrice*` is reserved for a trusted server calculation.
+    const clientAmount = numeric(raw.clientEstimateAmount ?? raw.estimatedPriceAmount);
+    const clientMin = numeric(raw.clientEstimateMin ?? raw.estimatedPriceMin);
+    const clientMax = numeric(raw.clientEstimateMax ?? raw.estimatedPriceMax);
+    raw.clientEstimateAmount = clientAmount;
+    raw.clientEstimateMin = clientMin;
+    raw.clientEstimateMax = clientMax;
+    raw.estimateSource = clientAmount === null && clientMin === null && clientMax === null ? null : 'client';
+    raw.estimatedPriceAmount = null;
+    raw.estimatedPriceMin = null;
+    raw.estimatedPriceMax = null;
+
     const legacyEstimate = String(raw.estimatedPrice ?? '').trim();
     raw.estimatedPrice = /^\d+([.,]\d+)?$/.test(legacyEstimate) ? legacyEstimate.replace(',', '.') : null;
     if (raw.quoteLanguage) raw.quoteLanguage = resolveQuoteLanguage(raw.quoteLanguage);
@@ -222,7 +235,8 @@ export class QuotesService {
 
     // The accepted version is the source of truth: its frozen net price is
     // copied into the order instead of pricing the trip again. Only when no
-    // version was accepted do we fall back to the numeric estimate.
+    // version was accepted do we fall back to a server-calculated estimate —
+    // never to the value the visitor typed into the website form.
     const acceptedNet = await this.acceptedNetPrice(quote.id, manager);
     const estimateNet = quote.estimatedPriceAmount === null || quote.estimatedPriceAmount === undefined
       ? null
@@ -381,11 +395,12 @@ export class QuotesService {
     const quoteNumber = await this.nextQuoteNumber(issuedAt);
 
     const pricingSettings = body?.pricing?.settings ?? null;
-    const services = Array.isArray(body?.services)
-      ? body.services
-      : (Array.isArray(body?.pricing?.breakdown)
-        ? body.pricing.breakdown.filter((line: any) => CUSTOMER_SERVICE_KEYS.has(String(line?.key)))
-        : []);
+    // The printed itemisation must add up to the price: transport absorbs the
+    // margin and any floor, surcharges stay separate. A caller that supplies
+    // its own lines is trusted to have done the same.
+    const services = Array.isArray(body?.pricing?.breakdown)
+      ? customerServiceLines(body.pricing.breakdown, net)
+      : (Array.isArray(body?.services) ? body.services : []);
 
     const snapshot = buildQuoteSnapshot({
       quote,

@@ -415,6 +415,10 @@ async function preFlightDbFix(): Promise<void> {
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceMin" numeric(12,2)`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceMax" numeric(12,2)`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "quoteLanguage" character varying(5)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "clientEstimateAmount" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "clientEstimateMin" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "clientEstimateMax" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimateSource" character varying`,
     ]) {
       await client.query(ddl).catch(() => {});
     }

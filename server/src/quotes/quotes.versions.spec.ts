@@ -125,8 +125,10 @@ describe('QuotesService offer versions', () => {
       const snapshot = JSON.parse(insertParams()[13]);
       expect(snapshot.pricing.rulesVersion).toBe('sha123456789');
       expect(snapshot.pricing.settings.profitMarginPercent).toBe(15);
-      // Only customer-facing lines become the printed services.
-      expect(snapshot.services).toEqual([{ key: 'transport', amount: 1900 }]);
+      // Only customer-facing lines are printed, and they add up to the price:
+      // the transport line absorbs the margin, which is never itemised.
+      expect(snapshot.services).toEqual([{ key: 'transport', amount: 2000 }]);
+      expect(snapshot.services.reduce((total: number, line: any) => total + line.amount, 0)).toBe(snapshot.price.net);
       expect(snapshot.internal.cost).toEqual({ fleetCostPerKm: 1.05 });
     });
 
@@ -223,31 +225,70 @@ describe('QuotesService offer versions', () => {
       expect(dto.price).not.toBe(quote.estimatedPriceAmount);
     });
 
-    it('falls back to the stored numeric estimate when no version was accepted', async () => {
+    it('never inherits the value the client typed into the website form', async () => {
+      // No accepted version and no server-calculated estimate: the client's own
+      // estimate must not become the order price.
       manager.query.mockResolvedValue([]);
+      quote.estimatedPriceAmount = null;
+      quote.clientEstimateAmount = 2000;
+
+      await service.convertToOrder('q-1');
+
+      expect(ordersService.create.mock.calls[0][0].price).toBeUndefined();
+    });
+
+    it('falls back to a server-calculated estimate when no version was accepted', async () => {
+      manager.query.mockResolvedValue([]);
+      quote.estimatedPriceAmount = 2000;
       await service.convertToOrder('q-1');
       expect(ordersService.create.mock.calls[0][0].price).toBe(2000);
     });
   });
 
   describe('create', () => {
-    it('stores numeric estimates and drops formatted price strings', async () => {
+    it('keeps the client estimate apart from the server price', async () => {
       await service.create({
         companyName: 'Acme',
         email: 'ana@acme.test',
         estimatedPrice: '€250 – €260',
-        estimatedPriceAmount: '250',
-        estimatedPriceMin: '250,00',
-        estimatedPriceMax: 260,
+        clientEstimateAmount: '250',
+        clientEstimateMin: '250,00',
+        clientEstimateMax: 260,
         quoteLanguage: 'ro-RO',
       } as any);
 
       const saved = quoteRepo.create.mock.calls[0][0];
+      // A formatted range is never stored as a price.
       expect(saved.estimatedPrice).toBeNull();
-      expect(saved.estimatedPriceAmount).toBe(250);
-      expect(saved.estimatedPriceMin).toBe(250);
-      expect(saved.estimatedPriceMax).toBe(260);
+      // The visitor's numbers are kept as an estimate, clearly labelled.
+      expect(saved.clientEstimateAmount).toBe(250);
+      expect(saved.clientEstimateMin).toBe(250);
+      expect(saved.clientEstimateMax).toBe(260);
+      expect(saved.estimateSource).toBe('client');
+      // Nothing claims to be a calculated price.
+      expect(saved.estimatedPriceAmount).toBeNull();
+      expect(saved.estimatedPriceMin).toBeNull();
+      expect(saved.estimatedPriceMax).toBeNull();
       expect(saved.quoteLanguage).toBe('ro');
+    });
+
+    it('treats a legacy numeric field from the public form as a client estimate', async () => {
+      await service.create({
+        companyName: 'Acme',
+        email: 'ana@acme.test',
+        estimatedPriceAmount: '310',
+      } as any);
+
+      const saved = quoteRepo.create.mock.calls[0][0];
+      expect(saved.clientEstimateAmount).toBe(310);
+      expect(saved.estimatedPriceAmount).toBeNull();
+    });
+
+    it('stores no estimate when the form sent none', async () => {
+      await service.create({ companyName: 'Acme', email: 'ana@acme.test' } as any);
+      const saved = quoteRepo.create.mock.calls[0][0];
+      expect(saved.estimateSource).toBeNull();
+      expect(saved.clientEstimateAmount).toBeNull();
     });
   });
 

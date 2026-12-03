@@ -78,7 +78,8 @@ export class QuoteRequest {
   @Column({ nullable: true })
   estimatedPrice: string;
 
-  // Numeric estimate, so nothing downstream has to parse a formatted price.
+  // Server-side price, written only by a trusted calculation. It is the only
+  // figure an order may inherit when no offer version was accepted.
   @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
   estimatedPriceAmount: number;
 
@@ -87,6 +88,21 @@ export class QuoteRequest {
 
   @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
   estimatedPriceMax: number;
+
+  // What the visitor typed or saw in the website calculator. It is stored for
+  // context only and is never treated as a calculated or guaranteed price.
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  clientEstimateAmount: number;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  clientEstimateMin: number;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  clientEstimateMax: number;
+
+  /** Where the stored estimate came from: `client` (untrusted) or null. */
+  @Column({ nullable: true })
+  estimateSource: string;
 
   /** Language the customer chose for the offer document. */
   @Column({ nullable: true })

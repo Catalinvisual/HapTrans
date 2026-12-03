@@ -198,6 +198,32 @@ describe('quote document', () => {
     expect(html).not.toContain('1800');
   });
 
+  it('prints one all-in line when stored lines do not add up to the net price', () => {
+    // A version frozen before itemisations were additive: 1105 + 88.40 shown
+    // against a 1522 total. The customer sees a consistent single line, the
+    // snapshot itself is left untouched.
+    const snap = buildQuoteSnapshot(input({
+      language: 'en',
+      services: [{ key: 'transport', amount: 1105 }, { key: 'fuel_surcharge', amount: 88.4 }],
+      price: { net: 1522, vat: null, gross: null, vatRate: null, vatTreatment: 'unconfigured', vatReason: 'vat_not_determined' },
+    }));
+    const html = quoteSnapshotHtml(snap);
+    expect(html).toContain('1522.00 EUR');
+    expect(html).not.toContain('1105.00 EUR');
+    expect(html).not.toContain('88.40 EUR');
+    expect(snap.services).toHaveLength(2);
+  });
+
+  it('prints the stored lines when they add up to the net price', () => {
+    const snap = buildQuoteSnapshot(input({
+      language: 'en',
+      services: [{ key: 'transport', amount: 1900 }, { key: 'adr', amount: 100 }],
+    }));
+    const html = quoteSnapshotHtml(snap);
+    expect(html).toContain('1900.00 EUR');
+    expect(html).toContain('100.00 EUR');
+  });
+
   it('escapes client-provided text', () => {
     const snap = buildQuoteSnapshot(input({ quote: { ...quote, companyName: '<script>alert(1)</script>' } }));
     const html = quoteSnapshotHtml(snap);

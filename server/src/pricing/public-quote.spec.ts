@@ -74,12 +74,39 @@ describe('public quote projection', () => {
   it('drops the margin and floor lines from the customer itemisation', () => {
     const pub = toPublicQuote(engineResult(), null);
     expect(pub.services.map((l) => l.key)).toEqual(['transport', 'fuel_surcharge', 'handling', 'adr']);
-    expect(pub.services.reduce((sum, l) => sum + l.amount, 0)).toBe(798);
   });
 
-  it('keeps only safe warnings', () => {
+  it('makes the itemisation add up to the net price, margin and floor included', () => {
     const pub = toPublicQuote(engineResult(), null);
+    const sum = pub.services.reduce((total, line) => total + line.amount, 0);
+    // 1000 − (48 + 50 + 100); the transport line absorbs margin and floor.
+    expect(pub.services[0]).toEqual({ key: 'transport', amount: 802 });
+    expect(Number(sum.toFixed(2))).toBe(pub.price.net);
+  });
+
+  it('never publishes a minimum estimate above the recommended price', () => {
+    const engine = { ...engineResult(), recommendedPrice: 1355, minEstimate: 1360, maxEstimate: 1470 };
+    const pub = toPublicQuote(engine, null);
+    expect(pub.minEstimate).toBe(1355);
+    expect(pub.maxEstimate).toBe(1470);
+    expect(pub.minEstimate).toBeLessThanOrEqual(pub.recommendedPrice);
+  });
+
+  it('keeps only safe warnings and hides the margin policy', () => {
+    const engine = { ...engineResult(), warnings: ['transport_mode_inferred', 'margin_capped', 'no_fleet_cost_rate'] };
+    const pub = toPublicQuote(engine, null);
     expect(pub.warnings).toEqual(['transport_mode_inferred']);
+    expect(JSON.stringify(pub)).not.toContain('margin_capped');
+  });
+
+  it('falls back to a single line when surcharges exceed the price', () => {
+    const engine = {
+      ...engineResult(),
+      recommendedPrice: 100,
+      breakdown: [{ key: 'transport', amount: 50 }, { key: 'adr', amount: 120 }],
+    };
+    const pub = toPublicQuote(engine, null);
+    expect(pub.services).toEqual([{ key: 'transport', amount: 100 }]);
   });
 
   it('returns VAT as unknown, never as zero, when no rule applies', () => {
@@ -116,6 +143,7 @@ describe('public quote projection', () => {
     const pub = toPublicQuote({ success: false, missingRules: ['base_rate_per_km'] });
     expect(pub.price.net).toBe(0);
     expect(JSON.stringify(pub)).not.toContain('base_rate_per_km');
+    expect(pub.services).toEqual([{ key: 'transport', amount: 0 }]);
   });
 });
 

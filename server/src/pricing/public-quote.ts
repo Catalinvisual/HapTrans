@@ -37,8 +37,12 @@ export interface PublicQuote {
     vatTreatment: VatTreatment;
     vatReason: string;
   };
-  /** Customer-facing itemisation: transport, surcharges and special services. */
+  /**
+   * Additive customer itemisation: transport (all-in, margin included) plus the
+   * surcharges and services actually charged. Sums exactly to `price.net`.
+   */
   services: PublicPriceLine[];
+  /** Informational only: these amounts are already inside `services` and the total. */
   surchargesApplied: Record<string, number>;
   warnings: string[];
 }
@@ -58,13 +62,44 @@ const CUSTOMER_LINE_KEYS = new Set([
   'holiday',
 ]);
 
-/** Warnings that describe the request itself and reveal no internal figure. */
-const SAFE_WARNINGS = new Set(['transport_mode_inferred', 'margin_capped']);
+/**
+ * Warnings that describe the request itself and reveal no internal figure.
+ * `margin_capped` is deliberately absent: it is information about our internal
+ * margin policy and stays in the authenticated API only.
+ */
+const SAFE_WARNINGS = new Set(['transport_mode_inferred']);
 
 const num = (value: unknown): number | null => {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
+
+/** Money rounding shared with the prices the engine produces. */
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Customer-facing, strictly additive itemisation of a net price.
+ *
+ * The engine's own lines are not additive to the price — they carry the margin
+ * and the floor adjustment, which are internal. Publishing them next to a total
+ * would look like the breakdown contradicts the price. Here the surcharges and
+ * services stay as separate charges and the transport line absorbs everything
+ * else, so `sum(lines) === net` by construction. If that subtraction would go
+ * negative the price is shown as a single transport line.
+ */
+export function customerServiceLines(breakdown: any[] | null | undefined, net: number): PublicPriceLine[] {
+  const total = num(net) ?? 0;
+  const lines = (Array.isArray(breakdown) ? breakdown : [])
+    .filter((line: any) => CUSTOMER_LINE_KEYS.has(String(line?.key)))
+    .map((line: any) => ({ key: String(line.key), amount: round2(num(line.amount) ?? 0) }));
+
+  const charges = lines.filter((line) => line.key !== 'transport');
+  const chargesTotal = round2(charges.reduce((sum, line) => sum + line.amount, 0));
+  const transport = round2(total - chargesTotal);
+
+  if (transport < 0) return [{ key: 'transport', amount: round2(total) }];
+  return [{ key: 'transport', amount: transport }, ...charges];
+}
 
 /**
  * Projects an engine result into the public contract.
@@ -72,6 +107,10 @@ const num = (value: unknown): number | null => {
  * `vatRule` is the dated `vat_rules` row that applies to the offer. When it is
  * missing the VAT fields stay null and the treatment is `unconfigured` — a
  * missing rule is never turned into a zero rate.
+ *
+ * Contract guarantees: `services` is additive and sums to `price.net`, and
+ * `minEstimate` never exceeds `recommendedPrice`. `surchargesApplied` is
+ * informational — those amounts are already inside the lines and the total.
  */
 export function toPublicQuote(
   engine: any,
@@ -87,9 +126,7 @@ export function toPublicQuote(
       ? 'reverse_charge'
       : 'standard';
 
-  const services: PublicPriceLine[] = (Array.isArray(engine?.breakdown) ? engine.breakdown : [])
-    .filter((line: any) => CUSTOMER_LINE_KEYS.has(String(line?.key)))
-    .map((line: any) => ({ key: String(line.key), amount: num(line.amount) ?? 0 }));
+  const services = customerServiceLines(engine?.breakdown, recommendedPrice);
 
   const surchargesApplied: Record<string, number> = {};
   for (const [key, value] of Object.entries(engine?.surchargesApplied || {})) {
@@ -105,7 +142,8 @@ export function toPublicQuote(
     currency: String(engine?.currency || 'EUR'),
     distanceKm: num(engine?.calculationDetails?.distanceKm) ?? 0,
     recommendedPrice,
-    minEstimate: num(engine?.minEstimate) ?? recommendedPrice,
+    // A published band never starts above the price we would quote today.
+    minEstimate: Math.min(num(engine?.minEstimate) ?? recommendedPrice, recommendedPrice),
     maxEstimate: num(engine?.maxEstimate) ?? recommendedPrice,
     price: {
       net: recommendedPrice,

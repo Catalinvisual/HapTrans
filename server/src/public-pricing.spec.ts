@@ -73,6 +73,7 @@ describe('public pricing endpoints', () => {
     expect(res.price.net).toBeGreaterThan(0);
 
     const text = allText(res);
+    expect(text).not.toContain('margin_capped');
     for (const forbidden of [
       'margin', 'costfloor', 'break_even', 'breakeven', 'estimatedprofit',
       'costbasis', 'fleet', 'rulesversion', 'abc123def456', 'costcomplete',
@@ -88,9 +89,13 @@ describe('public pricing endpoints', () => {
     });
     expect(res.minEstimate).toBeGreaterThan(0);
     expect(res.maxEstimate).toBeGreaterThanOrEqual(res.minEstimate);
+    expect(res.minEstimate).toBeLessThanOrEqual(res.recommendedPrice);
     expect(res.services.map((l: any) => l.key)).toContain('transport');
     expect(res.services.map((l: any) => l.key)).toContain('adr');
     expect(res.surchargesApplied.adr).toBe(100);
+    // The itemisation is additive: it never contradicts the total.
+    const sum = res.services.reduce((total: number, line: any) => total + line.amount, 0);
+    expect(Number(sum.toFixed(2))).toBe(res.price.net);
   });
 
   it('returns VAT as undetermined instead of assuming zero', async () => {
