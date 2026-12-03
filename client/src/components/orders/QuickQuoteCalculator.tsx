@@ -106,10 +106,13 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
     api.get('/drivers')
       .then((r) => setDrivers(Array.isArray(r.data) ? r.data : (r.data?.drivers || r.data?.data || [])))
       .catch(() => setDrivers([]));
-    api.get('/public/tariff-settings')
+    // Margin comes from the dated pricing rules (authenticated), not from the
+    // public tariff, which no longer exposes internal margins.
+    api.get('/pricing/rules')
       .then((r) => {
-        const configured = Number(r.data?.profitMarginPercent);
-        if (Number.isFinite(configured)) setMarginPercent(String(configured));
+        const rule = (r.data?.rules || []).find((x: any) => x.key === 'default_margin_pct');
+        const configured = Number(rule?.value);
+        if (rule?.state === 'active' && Number.isFinite(configured)) setMarginPercent(String(configured));
       })
       .catch(() => {});
   }, [isOpen]);

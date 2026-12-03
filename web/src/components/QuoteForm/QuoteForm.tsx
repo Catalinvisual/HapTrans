@@ -51,7 +51,12 @@ const QuoteForm = () => {
     temperatureRequired: '',
     isUrgent: false,
     notes: '',
+    // `estimatedPrice` is display-only; the numbers below are what we submit.
     estimatedPrice: '',
+    estimatedPriceMin: '',
+    estimatedPriceMax: '',
+    estimatedPriceAmount: '',
+    quoteLanguage: '',
     distanceKm: '',
     hasCalculation: false, calculationTimestamp: 0,
     adrSurcharge: false,
@@ -181,13 +186,17 @@ const QuoteForm = () => {
         setFormData(prev => ({
           ...prev,
           estimatedPrice: `${fmtMoney(data.minEstimate)} – ${fmtMoney(data.maxEstimate)}`,
+          estimatedPriceMin: String(data.minEstimate),
+          estimatedPriceMax: String(data.maxEstimate),
+          estimatedPriceAmount: String(data.price?.net ?? data.recommendedPrice ?? ''),
+          quoteLanguage: String(lang || 'en').toLowerCase(),
           hasCalculation: true
         }));
         setSurchargesApplied(data.surchargesApplied || null);
       }
     })
     .catch(err => console.error(err));
-  }, [loadingDate, unloadingDate, adrSurcharge, frigoSurcharge, urgentSurcharge, tailLiftSurcharge, distanceKm, cargoWeightKg, numberOfPallets, hasCalculation, fmtMoney]);
+  }, [loadingDate, unloadingDate, adrSurcharge, frigoSurcharge, urgentSurcharge, tailLiftSurcharge, distanceKm, cargoWeightKg, numberOfPallets, hasCalculation, fmtMoney, lang]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -216,12 +225,16 @@ const QuoteForm = () => {
     try {
       const data = new FormData();
       Object.entries(formData).forEach(([key, value]) => {
+        // The formatted range is for display only; the numeric estimate fields
+        // and the chosen language are what the server stores.
+        if (key === 'estimatedPrice' || key === 'calculationTimestamp' || key === 'quoteLanguage') return;
         if (key === 'truckType' && value) {
           data.append(key, t(value as any));
         } else {
           data.append(key, value.toString());
         }
       });
+      data.append('quoteLanguage', String(lang || 'en').toLowerCase());
       if (attachment) {
         data.append('attachment', attachment);
       }
@@ -244,7 +257,7 @@ const QuoteForm = () => {
         companyName: '', contactPerson: '', phone: '', email: '', preferredContactMethod: 'email', loadingLocation: '', unloadingLocation: '',
         loadingDate: '', loadingTime: '', unloadingDate: '', unloadingTime: '',
         cargoType: '', cargoWeightKg: '', numberOfPallets: '', cargoVolumeM3: '',
-        truckType: '', temperatureRequired: '', isUrgent: false, notes: '', estimatedPrice: '', distanceKm: '', hasCalculation: false, calculationTimestamp: 0,
+        truckType: '', temperatureRequired: '', isUrgent: false, notes: '', estimatedPrice: '', estimatedPriceMin: '', estimatedPriceMax: '', estimatedPriceAmount: '', quoteLanguage: '', distanceKm: '', hasCalculation: false, calculationTimestamp: 0,
         adrSurcharge: false, frigoSurcharge: false, urgentSurcharge: false, tailLiftSurcharge: false
       });
       setAttachment(null);

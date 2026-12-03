@@ -358,6 +358,67 @@ async function preFlightDbFix(): Promise<void> {
     `).catch(() => {});
     await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_quote_versions_number" ON "quote_versions" ("quoteRequestId", "version")`).catch(() => {});
 
+    // Offer numbering, frozen amounts and the VAT treatment of each version.
+    // Every column is added idempotently: existing versions keep working and
+    // are lifted into the current snapshot shape when they are printed.
+    for (const ddl of [
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "quoteNumber" character varying`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "netAmount" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "vatAmount" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "vatRate" numeric(5,2)`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "grossAmount" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "vatTreatment" character varying`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "rulesVersion" character varying(40)`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "language" character varying(5)`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "acceptedAt" TIMESTAMP`,
+      `ALTER TABLE IF EXISTS "quote_versions" ADD COLUMN IF NOT EXISTS "acceptedBy" character varying`,
+    ]) {
+      await client.query(ddl).catch(() => {});
+    }
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_quote_versions_quote_number" ON "quote_versions" ("quoteNumber") WHERE "quoteNumber" IS NOT NULL`).catch(() => {});
+
+    // Per-year sequence behind HC-Q-YYYY-NNNN (atomic, gap-free per year).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS "quote_number_seq" (
+        "year" integer NOT NULL,
+        "lastNumber" integer NOT NULL DEFAULT 0,
+        CONSTRAINT "PK_quote_number_seq" PRIMARY KEY ("year")
+      )
+    `).catch(() => {});
+
+    // A version is immutable once written: status may change (draft → accepted
+    // → superseded), but its frozen amounts, number, rules version and snapshot
+    // cannot be rewritten, not even by a manual UPDATE.
+    await client.query(`
+      CREATE OR REPLACE FUNCTION hap_quote_version_freeze() RETURNS trigger AS $fn$
+      BEGIN
+        IF NEW."snapshot" IS DISTINCT FROM OLD."snapshot"
+           OR NEW."totalAmount" IS DISTINCT FROM OLD."totalAmount"
+           OR NEW."netAmount" IS DISTINCT FROM OLD."netAmount"
+           OR NEW."vatAmount" IS DISTINCT FROM OLD."vatAmount"
+           OR NEW."grossAmount" IS DISTINCT FROM OLD."grossAmount"
+           OR NEW."quoteNumber" IS DISTINCT FROM OLD."quoteNumber"
+           OR NEW."rulesVersion" IS DISTINCT FROM OLD."rulesVersion" THEN
+          RAISE EXCEPTION 'quote version % is immutable', OLD."id";
+        END IF;
+        RETURN NEW;
+      END;
+      $fn$ LANGUAGE plpgsql
+    `).catch(() => {});
+    await client.query(`DROP TRIGGER IF EXISTS "trg_quote_versions_freeze" ON "quote_versions"`).catch(() => {});
+    await client.query(`CREATE TRIGGER "trg_quote_versions_freeze" BEFORE UPDATE ON "quote_versions" FOR EACH ROW EXECUTE FUNCTION hap_quote_version_freeze()`).catch(() => {});
+
+    // Quote requests keep numeric estimates (never a formatted price string)
+    // and the language the customer picked for the offer document.
+    for (const ddl of [
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceAmount" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceMin" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceMax" numeric(12,2)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "quoteLanguage" character varying(5)`,
+    ]) {
+      await client.query(ddl).catch(() => {});
+    }
+
     // Invoices table fixes: ensure id and createdAt defaults and backfill any NULL values
     await client.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto";`).catch(() => {});
     await client.query(`ALTER TABLE IF EXISTS "invoices" ALTER COLUMN "id" SET DEFAULT gen_random_uuid()`).catch(() => {});

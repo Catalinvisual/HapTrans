@@ -1,0 +1,309 @@
+import { QuotesService } from './quotes.service';
+import { QuoteStatus } from './quote.entity';
+
+/**
+ * Service-level tests for frozen offer versions: numbering, numeric amounts,
+ * snapshot immutability, VAT handling, conversion from the accepted version and
+ * rendering from the snapshot. No database is involved.
+ */
+describe('QuotesService offer versions', () => {
+  let service: QuotesService;
+  let quoteRepo: any;
+  let orderRepo: any;
+  let ordersService: any;
+  let clientsService: any;
+  let dataSource: any;
+  let manager: any;
+  let query: jest.Mock;
+  let quote: any;
+
+  const makeQuote = (overrides: any = {}) => ({
+    id: 'q-1',
+    companyName: 'Acme SRL',
+    contactPerson: 'Ana',
+    email: 'ana@acme.test',
+    phone: '+40 700',
+    loadingLocation: 'Bucharest',
+    unloadingLocation: 'Rotterdam',
+    loadingDate: '2026-12-10',
+    unloadingDate: '2026-12-12',
+    cargoType: 'Pallets',
+    cargoWeightKg: '12000',
+    numberOfPallets: '12',
+    cargoVolumeM3: '18',
+    distanceKm: '2100',
+    estimatedPrice: null,
+    estimatedPriceAmount: 2000,
+    status: QuoteStatus.QUOTED,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    quote = makeQuote();
+    query = jest.fn(async (sql: string, params?: any[]) => {
+      if (sql.includes('COALESCE(MAX(version)')) return [{ max: 0 }];
+      if (sql.includes('INSERT INTO quote_number_seq')) return [{ lastNumber: 7 }];
+      if (sql.includes('FROM vat_rules')) {
+        return params?.[0] === 'NL' ? [{ rate: 21, reverseCharge: false, deductiblePct: 100 }] : [];
+      }
+      if (sql.includes('INSERT INTO quote_versions')) return [{ id: 'v-1', version: params?.[1], quoteNumber: params?.[2] }];
+      if (sql.includes('FROM quote_versions')) return [];
+      return [];
+    });
+
+    quoteRepo = {
+      findOne: jest.fn(async () => quote),
+      update: jest.fn(async (_id: string, patch: any) => { quote = { ...quote, ...patch }; }),
+      create: jest.fn((data: any) => data),
+      save: jest.fn(async (data: any) => data),
+    };
+    orderRepo = { findOne: jest.fn(async () => null) };
+    ordersService = { create: jest.fn(async (dto: any) => ({ id: 'order-1', client: { id: 'c-1' }, price: dto.price })) };
+    clientsService = {
+      repo: { findOne: jest.fn(async () => ({ id: 'c-1' })) },
+      create: jest.fn(),
+      findByEmail: jest.fn(),
+    };
+    manager = {
+      getRepository: jest.fn((entity: any) => (entity?.name === 'QuoteRequest' ? quoteRepo : orderRepo)),
+      query: jest.fn(async (sql: string, params?: any[]) => {
+        if (sql.includes('netAmount') && sql.includes('accepted')) return [{ netAmount: 2380, totalAmount: 2380 }];
+        return [];
+      }),
+    };
+    dataSource = {
+      query,
+      transaction: jest.fn(async (cb: any) => cb(manager)),
+    };
+
+    service = new QuotesService(
+      quoteRepo,
+      { create: jest.fn(), save: jest.fn(), find: jest.fn() } as any,
+      orderRepo,
+      { sendQuoteConfirmationEmail: jest.fn() } as any,
+      clientsService as any,
+      { findByTripNumber: jest.fn(), create: jest.fn(), assignOrders: jest.fn() } as any,
+      ordersService as any,
+      dataSource as any,
+    );
+  });
+
+  const insertParams = () => query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO quote_versions'))?.[1] as any[];
+
+  describe('createVersion', () => {
+    it('numbers the offer HC-Q-YYYY-NNNN and stores numeric amounts', async () => {
+      await service.createVersion('q-1', {
+        price: { net: 2000 },
+        issuedAt: '2026-12-03T09:00:00.000Z',
+        validityDays: 14,
+        services: [{ key: 'transport', amount: 1900 }],
+      }, { id: 'u-1', name: 'Dispatcher' });
+
+      const params = insertParams();
+      expect(params[2]).toBe('HC-Q-2026-0007');
+      expect(params[4]).toBe(2000);
+      expect(typeof params[4]).toBe('number');
+      const snapshot = JSON.parse(params[13]);
+      expect(snapshot.schemaVersion).toBe(1);
+      expect(snapshot.price.net).toBe(2000);
+      expect(snapshot.terms.paymentTermsDays).toBeNull();
+      expect(snapshot.internal.createdBy).toBe('Dispatcher');
+    });
+
+    it('keeps the rule version and pricing settings with the offer', async () => {
+      await service.createVersion('q-1', {
+        price: { net: 2000 },
+        pricing: {
+          rulesVersion: 'sha123456789',
+          rulesSource: 'database',
+          settings: { profitMarginPercent: 15 },
+          breakdown: [{ key: 'transport', amount: 1900 }, { key: 'margin', amount: 300 }],
+        },
+        cost: { fleetCostPerKm: 1.05 },
+      });
+
+      const snapshot = JSON.parse(insertParams()[13]);
+      expect(snapshot.pricing.rulesVersion).toBe('sha123456789');
+      expect(snapshot.pricing.settings.profitMarginPercent).toBe(15);
+      // Only customer-facing lines become the printed services.
+      expect(snapshot.services).toEqual([{ key: 'transport', amount: 1900 }]);
+      expect(snapshot.internal.cost).toEqual({ fleetCostPerKm: 1.05 });
+    });
+
+    it('computes VAT from vat_rules when the country is given', async () => {
+      await service.createVersion('q-1', { price: { net: 2000 }, vatCountry: 'NL', vatDate: '2026-12-03' });
+
+      const params = insertParams();
+      const snapshot = JSON.parse(params[13]);
+      expect(snapshot.price).toMatchObject({
+        net: 2000, vat: 420, gross: 2420, vatRate: 21,
+        vatTreatment: 'standard', vatReason: 'standard_rate', vatCountry: 'NL',
+      });
+      expect(params[4]).toBe(2000);
+      expect(params[5]).toBe(420);
+      expect(params[6]).toBe(2420);
+      expect(params[7]).toBe(21);
+    });
+
+    it('leaves VAT unconfigured when no rule applies instead of assuming 0', async () => {
+      await service.createVersion('q-1', { price: { net: 2000 }, vatCountry: 'IT' });
+
+      const params = insertParams();
+      const snapshot = JSON.parse(params[13]);
+      expect(snapshot.price.vat).toBeNull();
+      expect(snapshot.price.gross).toBeNull();
+      expect(snapshot.price.vatTreatment).toBe('unconfigured');
+      expect(snapshot.price.vatReason).toBe('no_vat_rule_for_country_and_date');
+      expect(params[8]).toBe('unconfigured');
+    });
+
+    it('does not invent payment terms and does not default them to 14 days', async () => {
+      await service.createVersion('q-1', {
+        price: { net: 2000 },
+        pricing: { settings: { quoteValidityDays: 14, paymentTermsDays: null } },
+      });
+      const snapshot = JSON.parse(insertParams()[13]);
+      expect(snapshot.terms.validityDays).toBe(14);
+      expect(snapshot.terms.paymentTermsDays).toBeNull();
+    });
+
+    it('keeps an explicitly agreed payment term', async () => {
+      await service.createVersion('q-1', { price: { net: 2000 }, paymentTermsDays: 30 });
+      expect(JSON.parse(insertParams()[13]).terms.paymentTermsDays).toBe(30);
+    });
+
+    it('rejects a version without a numeric price', async () => {
+      quote.estimatedPriceAmount = null;
+      await expect(service.createVersion('q-1', { price: { net: '€ 2 000' } }))
+        .rejects.toThrow('numeric net price');
+      expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO quote_versions'))).toBe(false);
+    });
+
+    it('makes the next version 2 when version 1 exists', async () => {
+      query.mockImplementation(async (sql: string, params?: any[]) => {
+        if (sql.includes('COALESCE(MAX(version)')) return [{ max: 1 }];
+        if (sql.includes('INSERT INTO quote_number_seq')) return [{ lastNumber: 8 }];
+        if (sql.includes('INSERT INTO quote_versions')) return [{ id: 'v-2', version: params?.[1] }];
+        return [];
+      });
+      await service.createVersion('q-1', { price: { net: 2100 } });
+      expect(insertParams()[1]).toBe(2);
+      expect(insertParams()[2]).toBe('HC-Q-2026-0008');
+    });
+  });
+
+  describe('accepting a version', () => {
+    it('marks one version accepted and supersedes the others', async () => {
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes("SET status = 'accepted'")) return [{ id: 'v-1', version: 1, status: 'accepted' }];
+        return [];
+      });
+
+      const accepted = await service.acceptVersion('q-1', 1, { name: 'Client' });
+
+      expect(accepted.status).toBe('accepted');
+      const supersede = query.mock.calls.find(([sql]) => String(sql).includes("status = 'superseded'"));
+      expect(supersede).toBeDefined();
+      expect(quote.status).toBe(QuoteStatus.ACCEPTED);
+    });
+
+    it('reports a missing version', async () => {
+      query.mockImplementation(async () => []);
+      await expect(service.acceptVersion('q-1', 9)).rejects.toThrow('Quote version not found');
+    });
+  });
+
+  describe('converting to an order', () => {
+    it('uses the accepted version net price instead of recalculating', async () => {
+      await service.convertToOrder('q-1');
+
+      expect(ordersService.create).toHaveBeenCalledTimes(1);
+      const dto = ordersService.create.mock.calls[0][0];
+      expect(dto.price).toBe(2380);
+      expect(dto.price).not.toBe(quote.estimatedPriceAmount);
+    });
+
+    it('falls back to the stored numeric estimate when no version was accepted', async () => {
+      manager.query.mockResolvedValue([]);
+      await service.convertToOrder('q-1');
+      expect(ordersService.create.mock.calls[0][0].price).toBe(2000);
+    });
+  });
+
+  describe('create', () => {
+    it('stores numeric estimates and drops formatted price strings', async () => {
+      await service.create({
+        companyName: 'Acme',
+        email: 'ana@acme.test',
+        estimatedPrice: '€250 – €260',
+        estimatedPriceAmount: '250',
+        estimatedPriceMin: '250,00',
+        estimatedPriceMax: 260,
+        quoteLanguage: 'ro-RO',
+      } as any);
+
+      const saved = quoteRepo.create.mock.calls[0][0];
+      expect(saved.estimatedPrice).toBeNull();
+      expect(saved.estimatedPriceAmount).toBe(250);
+      expect(saved.estimatedPriceMin).toBe(250);
+      expect(saved.estimatedPriceMax).toBe(260);
+      expect(saved.quoteLanguage).toBe('ro');
+    });
+  });
+
+  describe('printing', () => {
+    it('renders the PDF from the stored snapshot', async () => {
+      const snapshot = {
+        schemaVersion: 1,
+        quoteNumber: 'HC-Q-2026-0003',
+        version: 2,
+        language: 'nl',
+        currency: 'EUR',
+        issuedAt: '2026-12-03T09:00:00.000Z',
+        client: { companyName: 'Acme SRL', contactPerson: 'Ana', email: 'a@b.c', phone: '1' },
+        route: { from: 'Bucharest', to: 'Rotterdam', loadingDate: '2026-12-10', unloadingDate: '2026-12-12', distanceKm: 2100 },
+        cargo: { type: 'Pallets', weightKg: 12000, pallets: 12, volumeM3: 18, services: ['adr'] },
+        services: [{ key: 'transport', amount: 1900 }, { key: 'adr', amount: 100 }],
+        price: { net: 2000, vat: 380, gross: 2380, vatRate: 19, vatTreatment: 'standard', vatReason: 'standard_rate' },
+        terms: { validUntil: '2026-12-17', validityDays: 14, paymentTermsDays: 30, note: 'Net 30' },
+        pricing: { rulesVersion: 'r1', rulesSource: 'database', settings: {}, breakdown: [], recommendedPrice: 2000 },
+        internal: { cost: { total: 1800 }, createdBy: 'Dispatcher' },
+      };
+      query.mockImplementation(async () => [{ version: 2, snapshot, currency: 'EUR', createdAt: '2026-12-03' }]);
+
+      const html = await service.versionHtml('q-1', 2);
+
+      expect(html).toContain('HC-Q-2026-0003');
+      expect(html).toContain('Transportofferte');
+      expect(html).toContain('2380.00 EUR');
+      expect(html).toContain('Net 30');
+      expect(html).not.toContain('1800');
+    });
+
+    it('lifts a legacy version into the current shape with VAT undetermined', async () => {
+      query.mockImplementation(async () => [{
+        version: 1,
+        totalAmount: 1500,
+        netAmount: 1500,
+        currency: 'EUR',
+        createdAt: '2025-06-01T00:00:00.000Z',
+        validUntil: '2025-06-15',
+        snapshot: { quote: { companyName: 'Old SRL', loadingLocation: 'A', unloadingLocation: 'B' }, breakdown: [{ key: 'transport', amount: 1500 }], terms: 'Old terms' },
+        qCompanyName: 'Old SRL',
+        qLoadingLocation: 'A',
+        qUnloadingLocation: 'B',
+      }]);
+
+      const html = await service.versionHtml('q-1', 1);
+
+      expect(html).toContain('Old SRL');
+      expect(html).toContain('VAT to be determined');
+      expect(html).toContain('1500.00 EUR');
+    });
+
+    it('names the file after the stored offer number', async () => {
+      query.mockImplementation(async () => [{ quoteNumber: 'HC-Q-2026-0003' }]);
+      await expect(service.versionFileName('q-1', 2)).resolves.toBe('HC-Q-2026-0003-v2.pdf');
+    });
+  });
+});

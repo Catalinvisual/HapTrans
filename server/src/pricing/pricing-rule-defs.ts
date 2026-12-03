@@ -129,8 +129,10 @@ export const PRICING_RULE_DEFS: PricingRuleDef[] = [
     labelKey: 'rule_quote_validity_days',
   },
   {
+    // No universal default: payment terms exist only when a value was agreed.
+    // The rule stays unconfigured instead of silently becoming 14 days.
     key: 'payment_terms_days', legacyKey: null, unit: 'days',
-    section: 'quote', defaultValue: 14, min: 0, max: 365,
+    section: 'quote', defaultValue: null, min: 0, max: 365,
     labelKey: 'rule_payment_terms_days',
   },
 ];

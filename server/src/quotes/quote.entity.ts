@@ -78,6 +78,20 @@ export class QuoteRequest {
   @Column({ nullable: true })
   estimatedPrice: string;
 
+  // Numeric estimate, so nothing downstream has to parse a formatted price.
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  estimatedPriceAmount: number;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  estimatedPriceMin: number;
+
+  @Column({ type: 'numeric', precision: 12, scale: 2, nullable: true })
+  estimatedPriceMax: number;
+
+  /** Language the customer chose for the offer document. */
+  @Column({ nullable: true })
+  quoteLanguage: string;
+
   @Column({ nullable: true })
   distanceKm: string;
 

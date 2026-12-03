@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { QuoteRequest, QuoteStatus } from './quote.entity';
@@ -9,6 +9,14 @@ import { ClientsService } from '../clients/clients.service';
 import { TripsService } from '../trips/trips.service';
 import { OrdersService } from '../orders/orders.service';
 import { nanoid } from 'nanoid';
+import { vatBreakdown } from '../finance/rates';
+import {
+  buildQuoteSnapshot,
+  formatQuoteNumber,
+  quoteNumberYear,
+  quoteSnapshotHtml,
+  resolveQuoteLanguage,
+} from './quote-version.logic';
 
 @Injectable()
 export class QuotesService {
@@ -34,6 +42,21 @@ export class QuotesService {
   }
 
   async create(data: Partial<QuoteRequest>) {
+    // Estimates are stored as numbers. A formatted price string ("€250 – €260")
+    // is never persisted: it is dropped, and the numeric fields carry the value.
+    const numeric = (value: any): number | null => {
+      if (value === null || value === undefined || value === '') return null;
+      const n = Number(String(value).replace(',', '.'));
+      return Number.isFinite(n) ? n : null;
+    };
+    const raw = data as any;
+    for (const field of ['estimatedPriceAmount', 'estimatedPriceMin', 'estimatedPriceMax']) {
+      raw[field] = numeric(raw[field]);
+    }
+    const legacyEstimate = String(raw.estimatedPrice ?? '').trim();
+    raw.estimatedPrice = /^\d+([.,]\d+)?$/.test(legacyEstimate) ? legacyEstimate.replace(',', '.') : null;
+    if (raw.quoteLanguage) raw.quoteLanguage = resolveQuoteLanguage(raw.quoteLanguage);
+
     const quote = this.repo.create(data);
     const saved = await this.repo.save(quote);
     
@@ -197,13 +220,22 @@ export class QuotesService {
     if (quote.urgentSurcharge || quote.isUrgent) eqReqs.push('urgent');
     if (quote.tailLiftSurcharge) eqReqs.push('tail_lift');
 
+    // The accepted version is the source of truth: its frozen net price is
+    // copied into the order instead of pricing the trip again. Only when no
+    // version was accepted do we fall back to the numeric estimate.
+    const acceptedNet = await this.acceptedNetPrice(quote.id, manager);
+    const estimateNet = quote.estimatedPriceAmount === null || quote.estimatedPriceAmount === undefined
+      ? null
+      : Number(quote.estimatedPriceAmount);
+    const orderPrice = acceptedNet ?? (Number.isFinite(estimateNet as number) ? estimateNet : null);
+
     const order = await this.ordersService.create({
       clientId: client.id,
       customerReference,
       transportType: 'ftl',
       priority: (quote.urgentSurcharge || quote.isUrgent) ? 'critical' : 'normal',
       equipmentRequirements: eqReqs,
-      price: quote.estimatedPrice ? Number(quote.estimatedPrice) : undefined,
+      price: orderPrice === null ? undefined : orderPrice,
       currency: 'EUR',
       notes: quote.notes || null,
       stops: [
@@ -238,54 +270,190 @@ export class QuotesService {
     return order;
   }
 
+  /** Net price of the accepted version, if the customer accepted one. */
+  private async acceptedNetPrice(quoteId: string, manager?: EntityManager): Promise<number | null> {
+    const runner: any = manager || this.dataSource;
+    const rows: any[] = await runner.query(
+      `SELECT "netAmount"::float AS "netAmount", "totalAmount"::float AS "totalAmount"
+       FROM quote_versions
+       WHERE "quoteRequestId" = $1 AND status = 'accepted'
+       ORDER BY version DESC LIMIT 1`, [quoteId],
+    );
+    const value = rows?.[0]?.netAmount ?? rows?.[0]?.totalAmount;
+    const net = Number(value);
+    return Number.isFinite(net) && net > 0 ? net : null;
+  }
+
   // ------------------------------------------------------------- versions
+
+  /**
+   * Next free number of the year, atomically. `HC-Q-YYYY-NNNN` is unique across
+   * the whole system, so a gap-free per-year sequence is kept in its own table.
+   */
+  private async nextQuoteNumber(now: Date = new Date()): Promise<string> {
+    const year = quoteNumberYear(now);
+    const rows: any[] = await this.dataSource.query(
+      `INSERT INTO quote_number_seq ("year", "lastNumber") VALUES ($1, 1)
+       ON CONFLICT ("year") DO UPDATE SET "lastNumber" = quote_number_seq."lastNumber" + 1
+       RETURNING "lastNumber"`, [year],
+    );
+    return formatQuoteNumber(year, Number(rows?.[0]?.lastNumber) || 1);
+  }
+
+  /**
+   * The dated VAT rule for a country, exactly like `vat_rules` is meant to be
+   * read. A missing rule is reported, never turned into 0%.
+   */
+  private async vatRuleFor(country: string | null, date: string): Promise<{ rule: any | null; reason: string }> {
+    if (!country) return { rule: null, reason: 'vat_country_missing' };
+    const rows: any[] = await this.dataSource.query(
+      `SELECT rate::float AS rate, "reverseCharge", "deductiblePct"::float AS "deductiblePct"
+       FROM vat_rules
+       WHERE country = $1 AND "operationType" = $2 AND "validFrom" <= $3::date
+         AND ("validTo" IS NULL OR "validTo" >= $3::date)
+       ORDER BY "validFrom" DESC LIMIT 1`,
+      [String(country).toUpperCase(), 'transport', date],
+    );
+    return rows.length
+      ? { rule: rows[0], reason: 'vat_rule_found' }
+      : { rule: null, reason: 'no_vat_rule_for_country_and_date' };
+  }
+
   async listVersions(id: string) {
     return this.dataSource.query(
-      `SELECT id, version, "totalAmount"::float AS "totalAmount", currency, "validUntil",
-              status, "createdByName", "createdAt", snapshot
+      `SELECT id, version, "quoteNumber", "totalAmount"::float AS "totalAmount",
+              "netAmount"::float AS "netAmount", "vatAmount"::float AS "vatAmount",
+              "grossAmount"::float AS "grossAmount", "vatTreatment", "rulesVersion",
+              language, currency, "validUntil", status, "createdByName", "createdAt"
        FROM quote_versions WHERE "quoteRequestId" = $1 ORDER BY version DESC`,
       [id],
     );
   }
 
   /**
-   * Freezes the current calculation of a quote as a numbered version. The
-   * snapshot keeps the prices, surcharges, distance and terms that were valid
-   * when it was sent, so later edits cannot rewrite history.
+   * Freezes a calculation as a numbered, immutable version.
+   *
+   * The caller sends the numbers it wants frozen (net price, services, VAT
+   * country/date, cost basis). The service never recomputes a price here: it
+   * stores what was offered, together with the pricing-rule version and the
+   * settings that produced it, so the offer can be reproduced and audited
+   * years later even after the rules change.
    */
   async createVersion(id: string, body: any, user?: any) {
     const quote = await this.repo.findOne({ where: { id } });
     if (!quote) throw new NotFoundException('Quote not found');
+
     const [{ max }] = await this.dataSource.query(
       `SELECT COALESCE(MAX(version), 0)::int AS max FROM quote_versions WHERE "quoteRequestId" = $1`, [id],
     );
     const version = Number(max) + 1;
-    const totalAmount = body?.totalAmount !== undefined && body?.totalAmount !== null && body?.totalAmount !== ''
-      ? Number(body.totalAmount)
-      : (quote.estimatedPrice ? Number(quote.estimatedPrice) : null);
-    const snapshot = {
-      quote: { ...quote },
-      breakdown: body?.breakdown ?? null,
-      pricing: body?.pricing ?? null,
-      distanceKm: quote.distanceKm ?? null,
-      totalAmount,
-      currency: body?.currency || 'EUR',
+    const issuedAt = body?.issuedAt ? new Date(body.issuedAt) : new Date();
+    const currency = String(body?.currency || 'EUR').toUpperCase();
+
+    const net = body?.price?.net !== undefined && body?.price?.net !== null && body?.price?.net !== ''
+      ? Number(body.price.net)
+      : (body?.totalAmount !== undefined && body?.totalAmount !== null && body?.totalAmount !== ''
+        ? Number(body.totalAmount)
+        : (quote.estimatedPriceAmount !== null && quote.estimatedPriceAmount !== undefined
+          ? Number(quote.estimatedPriceAmount)
+          : null));
+    if (net === null || !Number.isFinite(net)) {
+      throw new BadRequestException('A quote version needs a numeric net price');
+    }
+
+    const vatDate = String(body?.vatDate || issuedAt.toISOString()).slice(0, 10);
+    let vatRule: any | null = null;
+    let vatReason = 'vat_not_determined';
+    if (body?.vatRule && typeof body.vatRule === 'object') {
+      vatRule = body.vatRule;
+      vatReason = 'vat_rule_supplied';
+    } else if (body?.vatCountry) {
+      const found = await this.vatRuleFor(String(body.vatCountry), vatDate);
+      vatRule = found.rule;
+      vatReason = found.reason;
+    }
+    const vat = vatBreakdown(net, vatRule, 'net');
+    const vatTreatment = !vatRule
+      ? 'unconfigured'
+      : vatRule.reverseCharge ? 'reverse_charge' : 'standard';
+
+    const language = resolveQuoteLanguage(body?.language ?? (quote as any).quoteLanguage);
+    const quoteNumber = await this.nextQuoteNumber(issuedAt);
+
+    const pricingSettings = body?.pricing?.settings ?? null;
+    const services = Array.isArray(body?.services)
+      ? body.services
+      : (Array.isArray(body?.pricing?.breakdown)
+        ? body.pricing.breakdown.filter((line: any) => CUSTOMER_SERVICE_KEYS.has(String(line?.key)))
+        : []);
+
+    const snapshot = buildQuoteSnapshot({
+      quote,
+      version,
+      quoteNumber,
+      language,
+      currency,
+      issuedAt,
+      validUntil: body?.validUntil || null,
+      validityDays: body?.validityDays ?? pricingSettings?.quoteValidityDays ?? null,
+      // Payment terms are only recorded when they were agreed; there is no
+      // universal default, so an unconfigured rule stays null.
+      paymentTermsDays: body?.paymentTermsDays ?? pricingSettings?.paymentTermsDays ?? null,
+      services,
+      pricing: {
+        rulesVersion: body?.pricing?.rulesVersion ?? null,
+        rulesSource: body?.pricing?.rulesSource ?? null,
+        settings: pricingSettings,
+        breakdown: Array.isArray(body?.pricing?.breakdown) ? body.pricing.breakdown : null,
+        recommendedPrice: body?.pricing?.recommendedPrice ?? net,
+      },
+      price: {
+        net,
+        vat: vatTreatment === 'unconfigured' ? null : vat.vat,
+        gross: vatTreatment === 'unconfigured' ? null : vat.gross,
+        vatRate: vatTreatment === 'unconfigured' ? null : (vat.rate ?? 0),
+        vatTreatment,
+        vatReason: vatTreatment === 'unconfigured' ? vatReason : (vatTreatment === 'reverse_charge' ? 'reverse_charge' : 'standard_rate'),
+        vatCountry: body?.vatCountry ?? null,
+        vatDate,
+      },
+      cost: body?.cost ?? null,
       terms: body?.terms ?? null,
-    };
+      createdBy: { id: user?.id ?? null, name: user?.name || user?.email || null },
+    });
+
     const rows = await this.dataSource.query(
       `INSERT INTO quote_versions
-         ("quoteRequestId", version, "totalAmount", currency, "validUntil", snapshot, status, "createdBy", "createdByName")
-       VALUES ($1,$2,$3,$4,$5::date,$6::jsonb,'draft',$7,$8) RETURNING *`,
-      [id, version, totalAmount, String(body?.currency || 'EUR').toUpperCase(), body?.validUntil || null,
-        JSON.stringify(snapshot), user?.id || null, user?.name || user?.email || null],
+         ("quoteRequestId", version, "quoteNumber", "totalAmount", "netAmount", "vatAmount",
+          "grossAmount", "vatRate", "vatTreatment", "rulesVersion", language, currency,
+          "validUntil", snapshot, status, "createdBy", "createdByName")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14::jsonb,'draft',$15,$16)
+       RETURNING *`,
+      [
+        id, version, quoteNumber, net, net,
+        snapshot.price.vat, snapshot.price.gross, snapshot.price.vatRate,
+        vatTreatment, snapshot.pricing.rulesVersion, language, currency,
+        body?.validUntil || null, JSON.stringify(snapshot),
+        user?.id || null, user?.name || user?.email || null,
+      ],
     );
     return rows[0];
   }
 
+  /** The version the customer accepted, if any. */
+  async acceptedVersion(id: string) {
+    const rows: any[] = await this.dataSource.query(
+      `SELECT * FROM quote_versions
+       WHERE "quoteRequestId" = $1 AND status = 'accepted'
+       ORDER BY version DESC LIMIT 1`, [id],
+    );
+    return rows[0] || null;
+  }
+
   async acceptVersion(id: string, version: number, user?: any) {
     const rows = await this.dataSource.query(
-      `UPDATE quote_versions SET status = 'accepted'
-       WHERE "quoteRequestId" = $1 AND version = $2 RETURNING *`, [id, version],
+      `UPDATE quote_versions SET status = 'accepted', "acceptedAt" = now(), "acceptedBy" = $3
+       WHERE "quoteRequestId" = $1 AND version = $2 RETURNING *`, [id, version, user?.name || user?.email || null],
     );
     if (!rows.length) throw new NotFoundException('Quote version not found');
     await this.dataSource.query(
@@ -296,42 +464,97 @@ export class QuotesService {
     return { ...rows[0], acceptedBy: user?.name || user?.email || null };
   }
 
-  /** Printable quote for one frozen version (HTML → PDF through PdfService). */
+  /**
+   * Printable offer for one frozen version. It is rendered from the snapshot
+   * only — no pricing rule is read and no amount is recalculated.
+   */
   async versionHtml(id: string, version: number): Promise<string> {
     const rows = await this.dataSource.query(
-      `SELECT v.*, q."companyName", q."contactPerson", q.email, q.phone, q."loadingLocation",
-              q."unloadingLocation", q."loadingDate", q."unloadingDate", q."cargoType", q."distanceKm"
+      `SELECT v.*, q."companyName" AS "qCompanyName", q."contactPerson" AS "qContactPerson",
+              q.email AS "qEmail", q.phone AS "qPhone", q."loadingLocation" AS "qLoadingLocation",
+              q."unloadingLocation" AS "qUnloadingLocation", q."loadingDate" AS "qLoadingDate",
+              q."unloadingDate" AS "qUnloadingDate", q."cargoType" AS "qCargoType",
+              q."distanceKm" AS "qDistanceKm"
        FROM quote_versions v JOIN quote_requests q ON q.id = v."quoteRequestId"
        WHERE v."quoteRequestId" = $1 AND v.version = $2`, [id, version],
     );
     if (!rows.length) throw new NotFoundException('Quote version not found');
-    const r = rows[0];
-    const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
-    const snap = r.snapshot || {};
-    const breakdown: any[] = Array.isArray(snap.breakdown) ? snap.breakdown : [];
-    const total = r.totalAmount === null ? null : Number(r.totalAmount);
-    const money = (v: any) => (v === null || v === undefined ? '—' : `${Number(v).toFixed(2)} ${esc(r.currency)}`);
-    return `<!doctype html><html><head><meta charset="utf-8"><style>
-      body{font-family:Arial,Helvetica,sans-serif;color:#14213d;padding:32px;font-size:12px}
-      .brand{color:#ff5a00;font-size:22px;font-weight:800;letter-spacing:1px}
-      h1{font-size:18px;margin:18px 0 4px} table{width:100%;border-collapse:collapse;margin-top:14px}
-      th{background:#14213d;color:#fff;text-align:left;padding:8px} td{padding:8px;border-bottom:1px solid #e6e9f0}
-      .total{font-size:16px;font-weight:700;color:#ff5a00;text-align:right;padding-top:12px}
-      .muted{color:#5b647a} .box{border:1px solid #e6e9f0;border-radius:8px;padding:12px;margin-top:14px}
-    </style></head><body>
-      <div class="brand">HapCargo</div>
-      <h1>Offer #${esc(r.version)} — ${esc(r.companyName)}</h1>
-      <div class="muted">Issued ${esc(String(r.createdAt).slice(0, 10))}${r.validUntil ? ` · valid until ${esc(String(r.validUntil).slice(0, 10))}` : ''}</div>
-      <div class="box">
-        <div><b>${esc(r.loadingLocation)}</b> → <b>${esc(r.unloadingLocation)}</b></div>
-        <div class="muted">Loading: ${esc(r.loadingDate)} · Unloading: ${esc(r.unloadingDate)} · Cargo: ${esc(r.cargoType)} · Distance: ${esc(r.distanceKm || snap.distanceKm || '—')} km</div>
-      </div>
-      ${breakdown.length ? `<table><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody>
-        ${breakdown.map((b: any) => `<tr><td>${esc(b.label || b.name)}</td><td>${money(b.amount)}</td></tr>`).join('')}
-      </tbody></table>` : ''}
-      <div class="total">Total: ${money(total)}</div>
-      ${snap.terms ? `<div class="box muted">${esc(snap.terms)}</div>` : ''}
-      <div class="muted" style="margin-top:18px">Contact: ${esc(r.contactPerson)} · ${esc(r.email)} · ${esc(r.phone)}</div>
-    </body></html>`;
+    const row = rows[0];
+    const snapshot = row.snapshot?.schemaVersion === 1
+      ? row.snapshot
+      : legacySnapshot(row);
+    return quoteSnapshotHtml(snapshot);
   }
+
+  /** File name of a version's PDF, derived from its stored number. */
+  async versionFileName(id: string, version: number): Promise<string> {
+    const rows: any[] = await this.dataSource.query(
+      `SELECT "quoteNumber" FROM quote_versions WHERE "quoteRequestId" = $1 AND version = $2`, [id, version],
+    );
+    if (!rows.length) throw new NotFoundException('Quote version not found');
+    return `${rows[0].quoteNumber || `HC-Q-${new Date().getUTCFullYear()}-${String(version).padStart(4, '0')}`}-v${version}.pdf`;
+  }
+}
+
+const CUSTOMER_SERVICE_KEYS = new Set([
+  'transport', 'weight_surcharge', 'fuel_surcharge', 'handling',
+  'adr', 'frigo', 'urgent', 'tail_lift', 'night', 'weekend', 'holiday',
+]);
+
+/**
+ * Versions created before the snapshot schema existed keep working: their
+ * stored fields are lifted into the current shape, with VAT explicitly
+ * undetermined instead of assumed.
+ */
+function legacySnapshot(row: any): any {
+  const snap = row.snapshot || {};
+  const quote = snap.quote || {};
+  const total = row.netAmount !== null && row.netAmount !== undefined ? Number(row.netAmount) : Number(row.totalAmount);
+  return {
+    schemaVersion: 1,
+    quoteNumber: row.quoteNumber || '',
+    version: Number(row.version),
+    language: resolveQuoteLanguage(row.language),
+    currency: String(row.currency || 'EUR'),
+    issuedAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
+    client: {
+      companyName: quote.companyName ?? row.qCompanyName ?? null,
+      contactPerson: quote.contactPerson ?? row.qContactPerson ?? null,
+      email: quote.email ?? row.qEmail ?? null,
+      phone: quote.phone ?? row.qPhone ?? null,
+    },
+    route: {
+      from: quote.loadingLocation ?? row.qLoadingLocation ?? null,
+      to: quote.unloadingLocation ?? row.qUnloadingLocation ?? null,
+      loadingDate: quote.loadingDate ?? row.qLoadingDate ?? null,
+      unloadingDate: quote.unloadingDate ?? row.qUnloadingDate ?? null,
+      distanceKm: quote.distanceKm ?? row.qDistanceKm ?? null,
+    },
+    cargo: {
+      type: quote.cargoType ?? row.qCargoType ?? null,
+      weightKg: quote.cargoWeightKg ?? null,
+      pallets: quote.numberOfPallets ?? null,
+      volumeM3: quote.cargoVolumeM3 ?? null,
+      services: [],
+    },
+    services: Array.isArray(snap.breakdown)
+      ? snap.breakdown.filter((line: any) => CUSTOMER_SERVICE_KEYS.has(String(line?.key)))
+      : [],
+    price: {
+      net: Number.isFinite(total) ? total : null,
+      vat: null,
+      gross: null,
+      vatRate: null,
+      vatTreatment: 'unconfigured',
+      vatReason: 'legacy_version',
+    },
+    terms: {
+      validUntil: row.validUntil ? String(row.validUntil).slice(0, 10) : null,
+      validityDays: null,
+      paymentTermsDays: null,
+      note: snap.terms ?? null,
+    },
+    pricing: { rulesVersion: null, rulesSource: null, settings: null, breakdown: snap.breakdown ?? null, recommendedPrice: Number.isFinite(total) ? total : null },
+    internal: { cost: null, createdBy: row.createdByName ?? null },
+  };
 }

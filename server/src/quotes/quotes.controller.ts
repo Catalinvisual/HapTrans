@@ -102,11 +102,13 @@ export class QuotesController {
   @UseGuards(JwtAuthGuard)
   @Get(':id/versions/:version/pdf')
   async versionPdf(@Param('id') id: string, @Param('version') version: string, @Res() res: any) {
+    // Rendered from the frozen snapshot; the file name carries the offer number.
     const html = await this.quotesService.versionHtml(id, Number(version));
+    const fileName = await this.quotesService.versionFileName(id, Number(version));
     const buffer = await this.pdfService.generatePdfFromHtml(html);
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="offer-${id.slice(0, 8)}-v${version}.pdf"`,
+      'Content-Disposition': `attachment; filename="${fileName}"`,
     });
     res.send(buffer);
   }

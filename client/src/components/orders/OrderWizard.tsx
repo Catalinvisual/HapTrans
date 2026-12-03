@@ -642,10 +642,13 @@ export default function OrderWizard({
     api.get('/drivers')
       .then(r => setDrivers(Array.isArray(r.data) ? r.data : (r.data?.drivers || [])))
       .catch(() => {});
-    api.get('/public/tariff-settings')
+    // The internal margin is not part of the public tariff any more: it is
+    // read from the dated rules (authenticated endpoint) instead.
+    api.get('/pricing/rules')
       .then(r => {
-        const configured = Number(r.data?.profitMarginPercent);
-        if (Number.isFinite(configured)) setEstimateMargin(String(configured));
+        const rule = (r.data?.rules || []).find((x: any) => x.key === 'default_margin_pct');
+        const configured = Number(rule?.value);
+        if (rule?.state === 'active' && Number.isFinite(configured)) setEstimateMargin(String(configured));
       })
       .catch(() => {});
   }, [isOpen]);

@@ -65,9 +65,13 @@ describe('QuotesService', () => {
 
     manager = {
       getRepository: jest.fn((entity: any) => (entity === QuoteRequest ? quoteRepo : orderRepo)),
+      // The order takes the accepted version's frozen price, so the conversion
+      // reads quote_versions through the same transaction.
+      query: jest.fn(async () => []),
     };
     dataSource = {
       transaction: jest.fn(async (cb: any) => cb(manager)),
+      query: jest.fn(async () => []),
     };
 
     const module: TestingModule = await Test.createTestingModule({

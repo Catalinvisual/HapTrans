@@ -8,6 +8,7 @@ import { RoutingService } from './routing/routing.service';
 import { truckCostProfile } from './finance/cost-model';
 import { PricingService } from './pricing/pricing.service';
 import { PricingRulesService } from './pricing/pricing-rules.service';
+import { toPublicQuote, toPublicTariffSettings } from './pricing/public-quote';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -192,8 +193,9 @@ export class AppController {
   async getTariffSettings() {
     try {
       // Resolved from the dated rules (or the stored legacy JSON as a fallback),
-      // so there is exactly one source of tariff values.
-      return await this.pricingRules.settingsFor();
+      // so there is exactly one source of tariff values — and only the
+      // customer-facing ones leave the server (no margin, no cost floor).
+      return toPublicTariffSettings(await this.pricingRules.settingsFor());
     } catch {
       // Never return raw error text (it can contain SQL/schema details) on a
       // public endpoint.
@@ -218,6 +220,20 @@ export class AppController {
       disabled: resolved.disabled,
       unconfigured: resolved.unconfigured,
     });
+  }
+
+  /**
+   * Public projection of a price: the engine result is reduced to what a client
+   * may see (price, range, customer-facing services) before it is returned.
+   * The internal cost, margin, floors and rule version stay server-side.
+   */
+  private async publicPriceWithRules(distanceKm: number, body: any) {
+    const full = await this.priceWithRules(distanceKm, body);
+    if (!full?.success) {
+      // Never expose which rule is missing to an anonymous caller.
+      return { success: false, error: 'pricing_unavailable' };
+    }
+    return toPublicQuote(full, null, 'vat_not_determined');
   }
 
   @Post('public/calculate-quote')
@@ -245,7 +261,8 @@ export class AppController {
       if (!from || !to) {
         return {
           success: false,
-          error: 'Adresa de preluare și adresa de livrare sunt obligatorii pentru calculul ofertei.'
+          error: 'origin_and_destination_required',
+          message: 'Adresa de preluare și adresa de livrare sunt obligatorii pentru calculul ofertei.'
         };
       }
 
@@ -265,9 +282,11 @@ export class AppController {
         console.error('Error calculating real distance in calculate-quote:', err);
       }
 
-      return this.priceWithRules(dist, body);
+      return this.publicPriceWithRules(dist, body);
     } catch {
-      return { success: false };
+      // Generic error only: a stack trace or driver message would leak schema
+      // details to an anonymous caller.
+      return { success: false, error: 'quote_failed' };
     }
   }
 
