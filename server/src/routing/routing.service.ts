@@ -256,6 +256,12 @@ export class RoutingService implements OnModuleInit {
       },
       lastProviderFailure: this.lastProviderFailure,
       tollsProbe: this.lastTollProbe,
+      addressLookup: {
+        autocomplete: this.hereKey ? 'here' : 'photon',
+        geocoding: this.hereKey ? 'here' : 'photon',
+        fallback: this.hereKey ? 'photon' : null,
+        note: 'Photon (OpenStreetMap) answers address suggestions without an API key; HERE is used first when its key is configured.',
+      },
       here: {
         name: 'HERE',
         ...health('here', !!this.hereKey, this.hereKeySource),
@@ -436,66 +442,150 @@ export class RoutingService implements OnModuleInit {
     });
   }
 
-  // ─── Autocomplete Address (HERE Maps) ──────────────────────────────────────
+  // ─── Address lookup: HERE when configured, Photon (OpenStreetMap) if not ───
+  // Address boxes must suggest addresses even when no HERE key is configured,
+  // so Photon — a keyless OpenStreetMap search built for type-ahead — backs
+  // HERE up. Suggestions carry `source` so the UI can credit OpenStreetMap.
+  private readonly addressCache = new Map<string, { at: number; items: any[] }>();
+  private readonly ADDRESS_CACHE_TTL_MS = 5 * 60 * 1000;
+  private photonQueue: Promise<void> = Promise.resolve();
+  private photonLastCall = 0;
+
+  private photonLabel(props: any): string {
+    const streetPart = [props?.street, props?.housenumber].filter(Boolean).join(' ')
+      || props?.name
+      || '';
+    const cityLine = [props?.postcode, props?.city || props?.district || props?.state]
+      .filter(Boolean)
+      .join(' ');
+    const parts: string[] = [];
+    if (streetPart) parts.push(streetPart);
+    if (cityLine && cityLine !== streetPart) parts.push(cityLine);
+    if (props?.country && !parts.includes(props.country)) parts.push(props.country);
+    return parts.join(', ');
+  }
+
+  private async photonSearch(query: string, limit: number): Promise<any[]> {
+    const text = String(query || '').trim();
+    if (text.length < 3) return [];
+    const key = `${limit}|${text.toLowerCase()}`;
+    const cached = this.addressCache.get(key);
+    if (cached && Date.now() - cached.at < this.ADDRESS_CACHE_TTL_MS) return cached.items;
+
+    let items: any[] = [];
+    const run = async () => {
+      try {
+        // Photon is a free public service; space calls out instead of one per keystroke.
+        const wait = 200 - (Date.now() - this.photonLastCall);
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        this.photonLastCall = Date.now();
+        const res = await axios.get('https://photon.komoot.io/api/', {
+          params: { q: text, limit },
+          headers: { 'User-Agent': 'HapCargo-TMS/1.0 (address lookup)' },
+          timeout: 6000,
+        });
+        items = Array.isArray(res.data?.features) ? res.data.features : [];
+      } catch (e: any) {
+        this.logger.warn(`Photon address lookup failed for "${this.redactSecrets(text)}": ${this.redactSecrets(e?.message)}`);
+        items = [];
+      }
+    };
+    this.photonQueue = this.photonQueue.then(run, run);
+    await this.photonQueue;
+    if (items.length) this.addressCache.set(key, { at: Date.now(), items });
+    return items;
+  }
+
   async autocompleteAddress(query: string): Promise<any[]> {
-    try {
-      if (!this.hereKey) return [];
-      const res = await axios.get('https://autocomplete.search.hereapi.com/v1/autocomplete', {
-        params: { q: query, apiKey: this.hereKey, limit: 5 },
-        timeout: 5000,
-      });
-      if (res.data?.items) {
-        return res.data.items.map((item: any) => {
+    const text = String(query || '').trim();
+    if (text.length < 3) return [];
+
+    if (this.hereKey) {
+      try {
+        const res = await axios.get('https://autocomplete.search.hereapi.com/v1/autocomplete', {
+          params: { q: text, apiKey: this.hereKey, limit: 5 },
+          timeout: 5000,
+        });
+        const items = (res.data?.items || []).map((item: any) => {
           let customLabel = '';
           if (item.address) {
             const { street, houseNumber, postalCode, city, countryName } = item.address;
             const parts = [];
             const streetPart = [street, houseNumber].filter(Boolean).join(' ');
             if (streetPart) parts.push(streetPart);
-            
+
             const cityPart = [postalCode, city].filter(Boolean).join(' ');
             if (cityPart) parts.push(cityPart);
-            
+
             if (countryName) parts.push(countryName);
-            
+
             customLabel = parts.join(', ');
           }
           return {
             label: customLabel || item.title || item.address?.label,
-            id: item.id
+            id: item.id,
+            source: 'here',
           };
-        });
+        }).filter((s: any) => !!s.label);
+        if (items.length) return items;
+      } catch (e: any) {
+        this.logger.error(`Autocomplete failed for "${this.redactSecrets(text)}": ${this.redactSecrets(e?.message)}`);
       }
-      return [];
-    } catch (e) {
-      this.logger.error(`Autocomplete failed for "${this.redactSecrets(query)}": ${this.redactSecrets(e.message)}`);
-      return [];
     }
+
+    const features = await this.photonSearch(text, 5);
+    return features
+      .map((f: any, i: number) => ({
+        label: this.photonLabel(f?.properties),
+        id: `photon-${f?.properties?.osm_type || 'osm'}-${f?.properties?.osm_id ?? i}`,
+        lat: Number(f?.geometry?.coordinates?.[1]) || undefined,
+        lng: Number(f?.geometry?.coordinates?.[0]) || undefined,
+        source: 'osm',
+      }))
+      .filter((s: { label: string }) => !!s.label);
   }
 
   // ─── Geocoding: address → {lat, lng} ───────────────────────────────────────
   async geocode(address: string): Promise<{ lat: number; lng: number; label: string; city?: string; postalCode?: string; countryCode?: string; countryName?: string } | null> {
-    try {
-      if (!this.hereKey) return null;
-      const res = await axios.get('https://geocode.search.hereapi.com/v1/geocode', {
-        params: { q: address, apiKey: this.hereKey, limit: 1 },
-        timeout: 8000,
-      });
-      const item = res.data.items?.[0];
-      if (!item) return null;
-      return {
-        lat: item.position.lat,
-        lng: item.position.lng,
-        label: item.address?.label || address,
-        city: item.address?.city,
-        postalCode: item.address?.postalCode,
-        countryCode: item.address?.countryCode,
-        countryName: item.address?.countryName,
-      };
-    } catch (e) {
-      this.logger.error(`Geocode failed for "${this.redactSecrets(address)}": ${this.redactSecrets(e.message)}`);
-      return null;
+    const text = String(address || '').trim();
+    if (!text) return null;
+
+    if (this.hereKey) {
+      try {
+        const res = await axios.get('https://geocode.search.hereapi.com/v1/geocode', {
+          params: { q: text, apiKey: this.hereKey, limit: 1 },
+          timeout: 8000,
+        });
+        const item = res.data.items?.[0];
+        if (item) {
+          return {
+            lat: item.position.lat,
+            lng: item.position.lng,
+            label: item.address?.label || text,
+            city: item.address?.city,
+            postalCode: item.address?.postalCode,
+            countryCode: item.address?.countryCode,
+            countryName: item.address?.countryName,
+          };
+        }
+      } catch (e: any) {
+        this.logger.error(`Geocode failed for "${this.redactSecrets(text)}": ${this.redactSecrets(e?.message)}`);
+      }
     }
+
+    const features = await this.photonSearch(text, 1);
+    const props = features[0]?.properties;
+    const coordinates = features[0]?.geometry?.coordinates;
+    if (!props || !Array.isArray(coordinates)) return null;
+    return {
+      lat: Number(coordinates[1]),
+      lng: Number(coordinates[0]),
+      label: this.photonLabel(props) || text,
+      city: props.city || props.district || props.name,
+      postalCode: props.postcode,
+      countryCode: props.countrycode ? String(props.countrycode).toUpperCase() : undefined,
+      countryName: props.country,
+    };
   }
 
   // ─── Reverse geocoding: coordinates → full address ────────────────────────

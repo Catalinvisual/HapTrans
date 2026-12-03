@@ -14,7 +14,7 @@ interface AddressAutocompleteProps {
 export default function AddressAutocomplete({ value, onChange, placeholder, className, required }: AddressAutocompleteProps) {
   const { t } = useLanguage();
   const [query, setQuery] = useState(value);
-  const [suggestions, setSuggestions] = useState<{id: string, label: string}[]>([]);
+  const [suggestions, setSuggestions] = useState<{id: string, label: string, source?: string}[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -113,6 +113,11 @@ export default function AddressAutocomplete({ value, onChange, placeholder, clas
               <span>{s.label}</span>
             </div>
           ))}
+          {suggestions.some(s => s.source === 'osm') && (
+            <div style={{ padding: '0.375rem 1rem', fontSize: '0.625rem', color: '#64748b', borderTop: '1px solid #f1f5f9', backgroundColor: '#fff' }}>
+              © OpenStreetMap contributors
+            </div>
+          )}
         </div>
       )}
       <style>{`

@@ -43,7 +43,7 @@ export default function AddressAutocomplete({
   required,
 }: AddressAutocompleteProps) {
   const [query, setQuery] = useState(value);
-  const [suggestions, setSuggestions] = useState<{ id: string; label: string }[]>([]);
+  const [suggestions, setSuggestions] = useState<{ id: string; label: string; source?: string }[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -197,6 +197,11 @@ export default function AddressAutocomplete({
               <span className="font-medium leading-snug">{s.label}</span>
             </div>
           ))}
+          {suggestions.some(s => s.source === 'osm') && (
+            <div className="px-4 py-1.5 text-[10px] text-text-secondary bg-card border-t border-border/60">
+              © OpenStreetMap contributors
+            </div>
+          )}
           <style>{`
             @keyframes fadeUp {
               from { opacity: 0; transform: translateY(-4px); }

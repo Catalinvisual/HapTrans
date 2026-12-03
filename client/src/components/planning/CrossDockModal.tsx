@@ -4,6 +4,7 @@ import { X, ArrowRightLeft, Loader2, MapPin, Package, CheckCircle2, Clock } from
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { planningApi } from '../../lib/planningApi';
+import AddressAutocomplete from '../AddressAutocomplete';
 
 interface CrossDockModalProps {
   isOpen: boolean;
@@ -263,10 +264,9 @@ export default function CrossDockModal({
 
               <div>
                 <label className="block font-bold text-text-secondary mb-1">{t('facility_address', 'Address / Gate')}</label>
-                <input
-                  type="text"
+                <AddressAutocomplete
                   value={facilityAddress}
-                  onChange={e => setFacilityAddress(e.target.value)}
+                  onChange={setFacilityAddress}
                   placeholder="Street, City, Postal code, Gate number"
                   className="w-full px-3 py-2 bg-card border border-border rounded-xl text-text-primary focus:ring-1 focus:ring-primary focus:outline-none"
                 />
