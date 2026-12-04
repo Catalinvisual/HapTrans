@@ -458,7 +458,7 @@ describe('QuotesService offer versions', () => {
       const html = await service.versionHtml('q-1', 2);
 
       expect(html).toContain('HC-Q-2026-0003');
-      expect(html).toContain('Transportofferte');
+      expect(html).toContain('TRANSPORT QUOTATION');
       expect(html).toContain('2380.00 EUR');
       expect(html).toContain('Net 30');
       expect(html).not.toContain('1800');
@@ -481,7 +481,7 @@ describe('QuotesService offer versions', () => {
       const html = await service.versionHtml('q-1', 1);
 
       expect(html).toContain('Old SRL');
-      expect(html).toContain('VAT to be determined');
+      expect(html).toContain('VAT - to be determined');
       expect(html).toContain('1500.00 EUR');
     });
 

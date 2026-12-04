@@ -154,22 +154,21 @@ describe('quote document', () => {
     expect(html).toContain('1900.00 EUR');
     expect(html).toContain('2000.00 EUR');
     expect(html).toContain('2380.00 EUR');
-    expect(html).toContain('2026-12-17');
+    expect(html).toContain('17/12/2026');
     expect(html).toContain('Payment within agreed terms.');
   });
 
-  it('uses the customer language', () => {
+  it('is always the English document, whatever the customer language', () => {
+    // The interface keeps its seven languages; the PDF offer is English only.
     const ro = quoteSnapshotHtml(buildQuoteSnapshot(input({ language: 'ro' })));
     const nl = quoteSnapshotHtml(buildQuoteSnapshot(input({ language: 'nl' })));
-    expect(ro).toContain('Ofertă');
-    expect(ro).toContain('Valabilă până');
-    expect(nl).toContain('Transportofferte');
-    expect(ro).not.toBe(nl);
-  });
-
-  it('falls back to English for an unsupported language', () => {
-    const html = quoteSnapshotHtml(buildQuoteSnapshot(input({ language: 'it' })));
-    expect(html).toContain('Transport offer');
+    const it = quoteSnapshotHtml(buildQuoteSnapshot(input({ language: 'it' })));
+    for (const html of [ro, nl, it]) {
+      expect(html).toContain('TRANSPORT QUOTATION');
+      expect(html).toContain('<html lang="en">');
+      expect(html).toContain('Customer details');
+    }
+    expect(ro).not.toContain('Transportofferte');
   });
 
   it('shows undetermined VAT instead of a zero amount', () => {
@@ -178,8 +177,10 @@ describe('quote document', () => {
       price: { net: 2000, vat: null, gross: null, vatRate: null, vatTreatment: 'unconfigured', vatReason: 'no_vat_rule_for_country_and_date' },
     }));
     const html = quoteSnapshotHtml(snap);
-    expect(html).toContain('VAT to be determined');
-    expect(html).not.toContain('2000.00 EUR</td></tr><tr class="grand"><td>Total due</td><td class="right">2000.00 EUR');
+    expect(html).toContain('VAT - to be determined');
+    // An unknown VAT is never printed as a zero amount.
+    expect(html).toContain('VAT - to be determined</td><td class="right">N/A</td>');
+    expect(html).toContain('Total (VAT excluded)');
   });
 
   it('marks reverse charge explicitly', () => {
@@ -187,7 +188,8 @@ describe('quote document', () => {
       language: 'en',
       price: { net: 2000, vat: 0, gross: 2000, vatRate: 0, vatTreatment: 'reverse_charge', vatReason: 'reverse_charge' },
     }));
-    expect(quoteSnapshotHtml(snap)).toContain('VAT reverse charge');
+    expect(quoteSnapshotHtml(snap)).toContain('VAT - reverse charge');
+    expect(quoteSnapshotHtml(snap)).toContain('reverse charge mechanism');
   });
 
   it('never prints an internal cost, margin or rule version', () => {

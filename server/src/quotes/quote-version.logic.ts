@@ -7,6 +7,10 @@
 // and the internal cost basis that were true when the offer was issued. Later
 // rule changes never rewrite it, and the document is rendered from the snapshot
 // instead of recalculating anything.
+//
+// The commercial offer document is always issued in English, whatever language
+// the customer or the dispatcher used in the interface. The snapshot still
+// records the client language for the record.
 // ---------------------------------------------------------------------------
 
 export const QUOTE_LANGUAGES = ['ro', 'en', 'nl', 'de', 'fr', 'es', 'pl'] as const;
@@ -48,6 +52,16 @@ export interface SnapshotLine {
   amount: number;
 }
 
+/** One end of the transport, as it was known when the offer was issued. */
+export interface SnapshotStop {
+  name: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  date: string | null;
+  time: string | null;
+}
+
 export interface QuoteVersionSnapshotInput {
   quote: any;
   version: number;
@@ -59,6 +73,16 @@ export interface QuoteVersionSnapshotInput {
   validityDays?: number | null;
   paymentTermsDays?: number | null;
   services?: SnapshotLine[] | null;
+  /** Additive document facts; old callers simply omit them. */
+  clientAddress?: string | null;
+  clientVatNumber?: string | null;
+  loadingTime?: string | null;
+  unloadingTime?: string | null;
+  transportMode?: string | null;
+  loadingMeters?: number | null;
+  pickup?: Partial<SnapshotStop> | null;
+  delivery?: Partial<SnapshotStop> | null;
+  author?: { id?: string | null; name?: string | null } | null;
   /** Pricing rules actually used, with their version. */
   pricing?: {
     rulesVersion?: string | null;
@@ -93,11 +117,16 @@ export interface QuoteVersionSnapshot {
   language: QuoteLanguage;
   currency: string;
   issuedAt: string;
+  /** Local issue time (HH:mm) recorded with the offer. */
+  issuedTime?: string | null;
+  author?: { id: string | null; name: string | null } | null;
   client: {
     companyName: string | null;
     contactPerson: string | null;
     email: string | null;
     phone: string | null;
+    address?: string | null;
+    vatNumber?: string | null;
   };
   route: {
     from: string | null;
@@ -105,6 +134,10 @@ export interface QuoteVersionSnapshot {
     loadingDate: string | null;
     unloadingDate: string | null;
     distanceKm: number | null;
+    transportMode?: string | null;
+    loadingMeters?: number | null;
+    pickup?: SnapshotStop | null;
+    delivery?: SnapshotStop | null;
   };
   cargo: {
     type: string | null;
@@ -137,6 +170,27 @@ export interface QuoteVersionSnapshot {
   };
 }
 
+/** Company identity printed on the document, read from Settings. */
+export interface QuoteDocumentCompany {
+  name?: string | null;
+  address?: string | null;
+  postalCode?: string | null;
+  city?: string | null;
+  country?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  vatNumber?: string | null;
+  regNo?: string | null;
+  bank?: string | null;
+  iban?: string | null;
+  logoUrl?: string | null;
+}
+
+export interface QuoteDocumentOptions {
+  company?: QuoteDocumentCompany | null;
+}
+
 const numberOrNull = (value: unknown): number | null => {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
@@ -149,6 +203,16 @@ const dateOnly = (value: unknown): string | null => {
   return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : text;
 };
 
+const timeOnly = (value: unknown): string | null => {
+  if (!value) return null;
+  const text = String(value).trim();
+  const match = text.match(/^(\d{1,2}):(\d{2})/);
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : null;
+};
+
+const localTime = (date: Date): string =>
+  `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+
 const serviceKeys = (quote: any): string[] => {
   const keys: string[] = [];
   if (quote?.adrSurcharge) keys.push('adr');
@@ -159,6 +223,19 @@ const serviceKeys = (quote: any): string[] => {
   if (quote?.weekendSurcharge) keys.push('weekend');
   if (quote?.holidaySurcharge) keys.push('holiday');
   return keys;
+};
+
+const stopFrom = (input: Partial<SnapshotStop> | null | undefined, location: unknown): SnapshotStop | null => {
+  const name = input?.name ?? (location ? String(location) : null);
+  if (!name && !input?.address && !input?.city) return null;
+  return {
+    name: name ? String(name) : null,
+    address: input?.address ? String(input.address) : null,
+    city: input?.city ? String(input.city) : null,
+    country: input?.country ? String(input.country).toUpperCase() : null,
+    date: dateOnly(input?.date),
+    time: timeOnly(input?.time),
+  };
 };
 
 /**
@@ -175,11 +252,19 @@ export function buildQuoteSnapshot(input: QuoteVersionSnapshotInput): QuoteVersi
     language: resolveQuoteLanguage(input.language),
     currency: String(input.currency || 'EUR').toUpperCase(),
     issuedAt: issuedAt.toISOString(),
+    issuedTime: localTime(issuedAt),
+    author: input.author
+      ? { id: input.author.id ? String(input.author.id) : null, name: input.author.name ? String(input.author.name) : null }
+      : input.createdBy
+        ? { id: input.createdBy.id ? String(input.createdBy.id) : null, name: input.createdBy.name ? String(input.createdBy.name) : null }
+        : null,
     client: {
       companyName: quote.companyName ?? null,
       contactPerson: quote.contactPerson ?? null,
       email: quote.email ?? null,
       phone: quote.phone ?? null,
+      address: input.clientAddress ? String(input.clientAddress) : null,
+      vatNumber: input.clientVatNumber ? String(input.clientVatNumber) : null,
     },
     route: {
       from: quote.loadingLocation ?? null,
@@ -187,6 +272,16 @@ export function buildQuoteSnapshot(input: QuoteVersionSnapshotInput): QuoteVersi
       loadingDate: dateOnly(quote.loadingDate),
       unloadingDate: dateOnly(quote.unloadingDate),
       distanceKm: numberOrNull(quote.distanceKm),
+      transportMode: input.transportMode ? String(input.transportMode) : (quote.truckType ?? null),
+      loadingMeters: numberOrNull(input.loadingMeters),
+      pickup: stopFrom(
+        { ...(input.pickup || {}), date: input.pickup?.date ?? quote.loadingDate, time: input.pickup?.time ?? input.loadingTime ?? quote.loadingTime },
+        quote.loadingLocation,
+      ),
+      delivery: stopFrom(
+        { ...(input.delivery || {}), date: input.delivery?.date ?? quote.unloadingDate, time: input.delivery?.time ?? input.unloadingTime ?? quote.unloadingTime },
+        quote.unloadingLocation,
+      ),
     },
     cargo: {
       type: quote.cargoType ?? null,
@@ -239,129 +334,369 @@ export function buildQuoteSnapshot(input: QuoteVersionSnapshotInput): QuoteVersi
 }
 
 // ------------------------------------------------------------------ document
-type DocumentLabels = {
-  title: string;
-  offer: string;
-  version: string;
-  issued: string;
-  validUntil: string;
-  client: string;
-  route: string;
-  loading: string;
-  unloading: string;
-  cargo: string;
-  distance: string;
-  services: string;
-  description: string;
-  amount: string;
-  net: string;
-  vat: string;
-  gross: string;
-  vatNotDetermined: string;
-  reverseCharge: string;
-  paymentTerms: string;
-  days: string;
-  terms: string;
-  total: string;
+//
+// The offer document is issued in English only. Labels are not language-aware
+// on purpose: one document shape means one set of terms, one HTML review and
+// one PDF layout.
+const DOC = {
+  title: 'TRANSPORT QUOTATION',
+  companyFallback: 'HapCargo',
+  customer: 'Customer details',
+  transport: 'Transport details',
+  pickup: 'Pickup',
+  delivery: 'Delivery',
+  cargo: 'Cargo and transport information',
+  price: 'Price breakdown',
+  terms: 'Terms and conditions',
+  description: 'Description',
+  amount: 'Amount',
+  net: 'Net amount',
+  vat: 'VAT',
+  total: 'Total amount',
+  totalBeforeVat: 'Total (VAT excluded)',
+  issued: 'Issued',
+  issuedTime: 'Issue time',
+  preparedBy: 'Prepared by',
+  offer: 'Offer number',
+  version: 'Version',
+  validUntil: 'Valid until',
+  validity: 'Offer validity',
+  paymentTerms: 'Payment terms',
+  transportConditions: 'Transport conditions',
+  acceptance: 'Acceptance',
+  notes: 'Notes',
+  days: 'days',
+  thankYou: 'Thank you for your trust.',
+  company: 'Company',
+  contact: 'Contact',
+  address: 'Address',
+  vatNumber: 'VAT number',
+  regNo: 'Registration number',
+  distance: 'Distance',
+  mode: 'Transport type',
+  weight: 'Weight',
+  pallets: 'Pallets',
+  volume: 'Volume',
+  loadingMeters: 'Loading meters',
+  cargoType: 'Cargo type',
+  additionalServices: 'Additional services',
+  reverseChargeNote:
+    'VAT is not charged by the carrier. The customer accounts for VAT under the reverse charge mechanism ' +
+    '(Article 196 of Directive 2006/112/EC).',
+  vatUndeterminedNote:
+    'The applicable VAT could not be determined from the information available when this offer was issued. ' +
+    'VAT will be confirmed before invoicing; it is not included in the amount above.',
+  standard: "This offer is subject to HapCargo's general terms and conditions of carriage.",
+  acceptanceNote: (offerNumber: string) =>
+    `To accept this offer, reply to this e-mail or contact us quoting offer number ${offerNumber}. ` +
+    'An order is only binding once it has been confirmed in writing by HapCargo.',
 };
 
-const LABELS: Record<QuoteLanguage, DocumentLabels> = {
-  ro: { title: 'Ofertă de transport', offer: 'Ofertă', version: 'Versiune', issued: 'Emisă', validUntil: 'Valabilă până', client: 'Client', route: 'Traseu', loading: 'Încărcare', unloading: 'Descărcare', cargo: 'Marfă', distance: 'Distanță', services: 'Servicii', description: 'Descriere', amount: 'Sumă', net: 'Net', vat: 'TVA', gross: 'Total', vatNotDetermined: 'TVA de stabilit', reverseCharge: 'TVA taxare inversă', paymentTerms: 'Termen de plată', days: 'zile', terms: 'Condiții', total: 'Total de plată' },
-  en: { title: 'Transport offer', offer: 'Offer', version: 'Version', issued: 'Issued', validUntil: 'Valid until', client: 'Client', route: 'Route', loading: 'Loading', unloading: 'Unloading', cargo: 'Cargo', distance: 'Distance', services: 'Services', description: 'Description', amount: 'Amount', net: 'Net', vat: 'VAT', gross: 'Total', vatNotDetermined: 'VAT to be determined', reverseCharge: 'VAT reverse charge', paymentTerms: 'Payment terms', days: 'days', terms: 'Terms', total: 'Total due' },
-  nl: { title: 'Transportofferte', offer: 'Offerte', version: 'Versie', issued: 'Uitgegeven', validUntil: 'Geldig tot', client: 'Klant', route: 'Route', loading: 'Laden', unloading: 'Lossen', cargo: 'Lading', distance: 'Afstand', services: 'Diensten', description: 'Omschrijving', amount: 'Bedrag', net: 'Netto', vat: 'BTW', gross: 'Totaal', vatNotDetermined: 'BTW nog te bepalen', reverseCharge: 'BTW verlegd', paymentTerms: 'Betalingstermijn', days: 'dagen', terms: 'Voorwaarden', total: 'Te betalen' },
-  de: { title: 'Transportangebot', offer: 'Angebot', version: 'Version', issued: 'Ausgestellt', validUntil: 'Gültig bis', client: 'Kunde', route: 'Route', loading: 'Beladung', unloading: 'Entladung', cargo: 'Ladung', distance: 'Entfernung', services: 'Leistungen', description: 'Beschreibung', amount: 'Betrag', net: 'Netto', vat: 'MwSt.', gross: 'Gesamt', vatNotDetermined: 'MwSt. noch festzulegen', reverseCharge: 'MwSt. Reverse-Charge', paymentTerms: 'Zahlungsziel', days: 'Tage', terms: 'Bedingungen', total: 'Zu zahlen' },
-  fr: { title: 'Offre de transport', offer: 'Offre', version: 'Version', issued: 'Émise', validUntil: 'Valable jusqu’au', client: 'Client', route: 'Trajet', loading: 'Chargement', unloading: 'Déchargement', cargo: 'Marchandise', distance: 'Distance', services: 'Services', description: 'Description', amount: 'Montant', net: 'Net', vat: 'TVA', gross: 'Total', vatNotDetermined: 'TVA à déterminer', reverseCharge: 'TVA autoliquidée', paymentTerms: 'Délai de paiement', days: 'jours', terms: 'Conditions', total: 'Total à payer' },
-  es: { title: 'Oferta de transporte', offer: 'Oferta', version: 'Versión', issued: 'Emitida', validUntil: 'Válida hasta', client: 'Cliente', route: 'Ruta', loading: 'Carga', unloading: 'Descarga', cargo: 'Mercancía', distance: 'Distancia', services: 'Servicios', description: 'Descripción', amount: 'Importe', net: 'Neto', vat: 'IVA', gross: 'Total', vatNotDetermined: 'IVA por determinar', reverseCharge: 'IVA inversión del sujeto pasivo', paymentTerms: 'Plazo de pago', days: 'días', terms: 'Condiciones', total: 'Total a pagar' },
-  pl: { title: 'Oferta transportowa', offer: 'Oferta', version: 'Wersja', issued: 'Wydano', validUntil: 'Ważna do', client: 'Klient', route: 'Trasa', loading: 'Załadunek', unloading: 'Rozładunek', cargo: 'Ładunek', distance: 'Odległość', services: 'Usługi', description: 'Opis', amount: 'Kwota', net: 'Netto', vat: 'VAT', gross: 'Razem', vatNotDetermined: 'VAT do ustalenia', reverseCharge: 'VAT odwrotne obciążenie', paymentTerms: 'Termin płatności', days: 'dni', terms: 'Warunki', total: 'Do zapłaty' },
-};
-
-const SERVICE_LABELS: Record<string, Record<QuoteLanguage, string>> = {
-  transport: { ro: 'Transport', en: 'Transport', nl: 'Transport', de: 'Transport', fr: 'Transport', es: 'Transporte', pl: 'Transport' },
-  weight_surcharge: { ro: 'Supliment greutate', en: 'Weight surcharge', nl: 'Gewichtstoeslag', de: 'Gewichtszuschlag', fr: 'Supplément poids', es: 'Recargo por peso', pl: 'Dopłata za wagę' },
-  fuel_surcharge: { ro: 'Supliment combustibil', en: 'Fuel surcharge', nl: 'Brandstoftoeslag', de: 'Kraftstoffzuschlag', fr: 'Supplément carburant', es: 'Suplemento de combustible', pl: 'Dopłata paliwowa' },
-  handling: { ro: 'Manipulare', en: 'Handling', nl: 'Afhandeling', de: 'Abwicklung', fr: 'Manutention', es: 'Manipulación', pl: 'Obsługa' },
-  adr: { ro: 'Supliment ADR', en: 'ADR surcharge', nl: 'ADR-toeslag', de: 'ADR-Zuschlag', fr: 'Supplément ADR', es: 'Recargo ADR', pl: 'Dopłata ADR' },
-  frigo: { ro: 'Supliment frigorific', en: 'Refrigeration surcharge', nl: 'Koeltoeslag', de: 'Kühlzuschlag', fr: 'Supplément frigorifique', es: 'Recargo frigorífico', pl: 'Dopłata chłodnicza' },
-  urgent: { ro: 'Supliment urgent', en: 'Urgent surcharge', nl: 'Spoedtoeslag', de: 'Express-Zuschlag', fr: 'Supplément urgent', es: 'Recargo urgente', pl: 'Dopłata pilne' },
-  tail_lift: { ro: 'Platformă hidraulică', en: 'Tail lift', nl: 'Laadklep', de: 'Ladebordwand', fr: 'Hayon', es: 'Trampilla', pl: 'Winda załadowcza' },
-  night: { ro: 'Supliment noapte', en: 'Night surcharge', nl: 'Nachttoeslag', de: 'Nachtzuschlag', fr: 'Supplément de nuit', es: 'Recargo nocturno', pl: 'Dopłata nocna' },
-  weekend: { ro: 'Supliment weekend', en: 'Weekend surcharge', nl: 'Weekendtoeslag', de: 'Wochenendzuschlag', fr: 'Supplément week-end', es: 'Recargo de fin de semana', pl: 'Dopłata weekendowa' },
-  holiday: { ro: 'Supliment sărbători', en: 'Holiday surcharge', nl: 'Feestdagtoeslag', de: 'Feiertagszuschlag', fr: 'Supplément jours fériés', es: 'Recargo en festivos', pl: 'Dopłata świąteczna' },
+const SERVICE_LABELS_EN: Record<string, string> = {
+  transport: 'Transport',
+  weight_surcharge: 'Weight surcharge',
+  fuel_surcharge: 'Fuel surcharge',
+  handling: 'Handling',
+  adr: 'ADR surcharge',
+  frigo: 'Refrigeration surcharge',
+  urgent: 'Urgent surcharge',
+  tail_lift: 'Tail lift',
+  night: 'Night surcharge',
+  weekend: 'Weekend surcharge',
+  holiday: 'Holiday surcharge',
 };
 
 const escapeHtml = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
+// Only ASCII falls out of the embedded font subset with a text mapping, so
+// placeholders and separators stay ASCII: a copied price still reads "N/A".
 const money = (value: number | null, currency: string): string =>
-  value === null || value === undefined ? '—' : `${Number(value).toFixed(2)} ${currency}`;
+  value === null || value === undefined ? 'N/A' : `${Number(value).toFixed(2)} ${currency}`;
+
+const present = (value: unknown): boolean => value !== null && value !== undefined && String(value).trim() !== '';
+
+const formatDate = (value: string | null | undefined): string => {
+  if (!value) return '';
+  const text = String(value).slice(0, 10);
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : text;
+};
+
+const addressLine = (parts: Array<string | null | undefined>): string =>
+  parts.filter((part) => present(part)).join(', ');
+
+const stopsLine = (stop: SnapshotStop | null | undefined): string =>
+  addressLine([
+    stop?.address,
+    addressLine([stop?.city, stop?.country]),
+  ]);
+
+/** One `Label: value` row, or nothing when the value was not recorded. */
+const detailRow = (label: string, value: string | number | null | undefined, suffix = ''): string => {
+  if (!present(value)) return '';
+  return `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}${suffix}</td></tr>`;
+};
+
+  const moneyValue = (value: number | null, currency: string): string =>
+  value === null || value === undefined ? 'N/A' : `${Number(value).toFixed(2)} ${escapeHtml(currency)}`;
 
 /**
  * Printable offer rendered only from a stored snapshot: it never recalculates a
- * price and never reads a rule table.
+ * price and never reads a rule table. Company identity comes from Settings.
  */
-export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot): string {
-  const language = resolveQuoteLanguage(snapshot?.language);
-  const L = LABELS[language];
+export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: QuoteDocumentOptions = {}): string {
   const s = snapshot;
-  const title = `${L.title} ${s.quoteNumber} · v${s.version}`;
-  const serviceLabel = (key: string) => SERVICE_LABELS[key]?.[language] || key;
-  // A customer document must never show lines that contradict its total. New
-  // snapshots are additive by construction; an older snapshot whose stored
-  // lines do not reconcile is printed as one all-in line instead of exposing
-  // the internal margin. The snapshot itself is not touched.
+  const company = options.company || {};
+  const currency = s.currency;
+  const companyName = present(company.name) ? String(company.name) : DOC.companyFallback;
+
   const storedLines = s.services || [];
   const storedSum = Math.round(storedLines.reduce((sum, line) => sum + Number(line.amount || 0), 0) * 100) / 100;
   const net = s.price?.net === null || s.price?.net === undefined ? null : Math.round(Number(s.price.net) * 100) / 100;
+  // A customer document must never show lines that contradict its total. An
+  // older snapshot whose lines do not reconcile is printed as one all-in line
+  // instead of exposing the internal margin. The snapshot itself is untouched.
   const printable = net === null || storedSum === net
     ? storedLines
     : [{ key: 'transport', amount: net }];
-  const rows = printable
-    .map((line) => `<tr><td>${escapeHtml(serviceLabel(line.key))}</td><td class="right">${escapeHtml(money(line.amount, s.currency))}</td></tr>`)
+  const serviceLabel = (key: string) => SERVICE_LABELS_EN[key] || key;
+  const priceRows = printable
+    .map((line) => `<tr><td class="desc">${escapeHtml(serviceLabel(line.key))}</td><td class="right">${moneyValue(line.amount, currency)}</td></tr>`)
     .join('');
-  const vatLabel = s.price.vatTreatment === 'unconfigured'
-    ? L.vatNotDetermined
-    : s.price.vatTreatment === 'reverse_charge'
-      ? L.reverseCharge
-      : `${L.vat}${s.price.vatRate === null ? '' : ` (${s.price.vatRate}%)`}`;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
-    body{font-family:Arial,Helvetica,sans-serif;color:#14213d;padding:32px;font-size:12px}
-    .brand{color:#ff5a00;font-size:22px;font-weight:800;letter-spacing:1px}
-    h1{font-size:17px;margin:18px 0 2px} h2{font-size:12px;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:#5b647a}
-    .muted{color:#5b647a} .box{border:1px solid #e6e9f0;border-radius:8px;padding:12px;margin-top:12px}
-    table{width:100%;border-collapse:collapse;margin-top:10px} th{background:#14213d;color:#fff;text-align:left;padding:7px}
-    td{padding:7px;border-bottom:1px solid #e6e9f0} .right{text-align:right}
-    .totals{width:100%;margin-top:14px} .totals td{border:0;padding:4px 0} .grand{font-size:15px;font-weight:700;color:#ff5a00}
-    .grid{display:flex;gap:24px;flex-wrap:wrap} .col{flex:1;min-width:220px}
-  </style></head><body>
-    <div class="brand">HapCargo</div>
-    <h1>${escapeHtml(L.title)}</h1>
-    <div class="muted"><b>${escapeHtml(s.quoteNumber)}</b> · ${L.version} ${escapeHtml(s.version)} · ${L.issued}: ${escapeHtml(String(s.issuedAt).slice(0, 10))}${s.terms?.validUntil ? ` · ${L.validUntil}: ${escapeHtml(s.terms.validUntil)}` : ''}</div>
-    <div class="grid">
-      <div class="col box">
-        <h2>${L.client}</h2>
-        <div><b>${escapeHtml(s.client?.companyName)}</b></div>
-        <div>${escapeHtml(s.client?.contactPerson)}</div>
-        <div class="muted">${escapeHtml(s.client?.email)} · ${escapeHtml(s.client?.phone)}</div>
-      </div>
-      <div class="col box">
-        <h2>${L.route}</h2>
-        <div>${escapeHtml(s.route?.from)} → ${escapeHtml(s.route?.to)}</div>
-        <div class="muted">${L.loading}: ${escapeHtml(s.route?.loadingDate)} · ${L.unloading}: ${escapeHtml(s.route?.unloadingDate)}</div>
-        <div class="muted">${L.distance}: ${escapeHtml(s.route?.distanceKm ?? '—')} km</div>
+
+  const vatTreatment = String(s.price?.vatTreatment || 'unconfigured');
+  const vatRate = s.price?.vatRate;
+  const vatValue = s.price?.vat;
+  const gross = s.price?.gross;
+  let vatLabel: string;
+  let vatExplanation = '';
+  if (vatTreatment === 'unconfigured') {
+    vatLabel = `${DOC.vat} - to be determined`;
+    vatExplanation = DOC.vatUndeterminedNote;
+  } else if (vatTreatment === 'reverse_charge') {
+    vatLabel = `${DOC.vat} - reverse charge${vatRate === null || vatRate === undefined ? '' : ` (${vatRate}%)`}`;
+    vatExplanation = DOC.reverseChargeNote;
+  } else {
+    vatLabel = `${DOC.vat}${vatRate === null || vatRate === undefined ? '' : ` (${vatRate}%)`}`;
+  }
+  const totalLabel = vatTreatment === 'unconfigured' ? DOC.totalBeforeVat : DOC.total;
+  const totalValue = vatTreatment === 'unconfigured' ? net : gross;
+
+  const logo = String(company.logoUrl || '').trim();
+  const logoBlock = logo
+    ? `<img class="logo" src="${escapeHtml(logo)}" alt="${escapeHtml(companyName)}">`
+    : `<div class="logo-fallback"><span>${escapeHtml(companyName)}</span></div>`;
+
+  const companyContact = [
+    present(company.address) ? escapeHtml(company.address) : '',
+    addressLine([company.postalCode, company.city]).trim() ? escapeHtml(addressLine([company.postalCode, company.city])) : '',
+    present(company.country) ? escapeHtml(company.country) : '',
+    present(company.phone) ? `Tel. ${escapeHtml(company.phone)}` : '',
+    present(company.email) ? escapeHtml(company.email) : '',
+    present(company.website) ? escapeHtml(company.website) : '',
+  ].filter(Boolean).map((line) => `<div>${line}</div>`).join('');
+
+  const author = s.author?.name || s.internal?.createdBy || null;
+  const metaRows = [
+    [DOC.issued, formatDate(s.issuedAt)],
+    [DOC.issuedTime, s.issuedTime || String(s.issuedAt || '').slice(11, 16)],
+    [DOC.preparedBy, author],
+    [DOC.offer, s.quoteNumber],
+    [DOC.version, `v${s.version}`],
+  ]
+    .filter(([, value]) => present(value))
+    .map(([label, value]) => `<div class="meta-row"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`)
+    .join('');
+
+  const pickup = s.route?.pickup || null;
+  const delivery = s.route?.delivery || null;
+  const stopBlock = (title: string, stop: SnapshotStop | null) => {
+    const lines = [
+      stop?.name ? `<div class="stop-name">${escapeHtml(stop.name)}</div>` : '',
+      stopsLine(stop) ? `<div>${escapeHtml(stopsLine(stop))}</div>` : '',
+      stop?.date ? `<div class="muted">${formatDate(stop.date)}${stop.time ? ` · ${escapeHtml(stop.time)}` : ''}</div>` : '',
+    ].filter(Boolean).join('');
+    return `<td class="stop"><h4>${escapeHtml(title)}</h4>${lines || '<div class="muted">-</div>'}</td>`;
+  };
+
+  const cargoRows = [
+    detailRow(DOC.cargoType, s.cargo?.type ?? null),
+    detailRow(DOC.weight, present(s.cargo?.weightKg) ? Number(s.cargo?.weightKg) : null, ' kg'),
+    detailRow(DOC.pallets, present(s.cargo?.pallets) ? Number(s.cargo?.pallets) : null),
+    detailRow(DOC.volume, present(s.cargo?.volumeM3) ? Number(s.cargo?.volumeM3) : null, ' m³'),
+    detailRow(DOC.loadingMeters, present(s.route?.loadingMeters) ? Number(s.route?.loadingMeters) : null, ' lm'),
+    detailRow(DOC.distance, present(s.route?.distanceKm) ? Number(s.route?.distanceKm) : null, ' km'),
+    detailRow(DOC.mode, s.route?.transportMode ?? null),
+    detailRow(DOC.additionalServices, (s.cargo?.services || []).map((key) => SERVICE_LABELS_EN[key] || key).join(', ') || null),
+  ].join('');
+
+  const termsItems = [
+    present(s.terms?.validUntil)
+      ? `<li><b>${DOC.validity}:</b> ${escapeHtml(formatDate(s.terms?.validUntil))}</li>`
+      : present(s.terms?.validityDays)
+        ? `<li><b>${DOC.validity}:</b> ${escapeHtml(s.terms?.validityDays)} ${DOC.days}</li>`
+        : '',
+    present(s.terms?.paymentTermsDays)
+      ? `<li><b>${DOC.paymentTerms}:</b> ${escapeHtml(s.terms?.paymentTermsDays)} ${DOC.days}</li>`
+      : '',
+    `<li><b>${DOC.transportConditions}:</b> ${escapeHtml(DOC.standard)}</li>`,
+    `<li><b>${DOC.acceptance}:</b> ${escapeHtml(DOC.acceptanceNote(s.quoteNumber))}</li>`,
+    present(s.terms?.note) ? `<li><b>${DOC.notes}:</b> ${escapeHtml(s.terms?.note)}</li>` : '',
+  ].filter(Boolean).join('');
+
+  const customerRows = [
+    detailRow(DOC.contact, s.client?.contactPerson ?? null),
+    detailRow('Email', s.client?.email ?? null),
+    detailRow('Phone', s.client?.phone ?? null),
+    detailRow(DOC.address, s.client?.address ?? null),
+    detailRow(DOC.vatNumber, s.client?.vatNumber ?? null),
+  ].join('');
+
+  const footerContact = [
+    companyName,
+    addressLine([company.address, company.postalCode, company.city, company.country]),
+    present(company.phone) ? `Tel. ${company.phone}` : '',
+    present(company.email) ? String(company.email) : '',
+    present(company.website) ? String(company.website) : '',
+    present(company.vatNumber) ? `VAT ${company.vatNumber}` : '',
+  ].filter((line) => present(line)).map((line) => escapeHtml(line)).join(' · ');
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>${escapeHtml(DOC.title)} ${escapeHtml(s.quoteNumber)} v${escapeHtml(s.version)}</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  body {
+    font-family: Arial, Helvetica, "DejaVu Sans", sans-serif;
+    color: #172033; font-size: 9.5pt; line-height: 1.4;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  /* The offer is composed to fit one A4 page: a single scale keeps the header,
+     the price table and the terms together with no page break to manage. */
+  body { zoom: .85; }
+  table.page { width: 100%; border-collapse: collapse; }
+  table.page > thead { display: table-header-group; }
+  table.page > tfoot { display: table-footer-group; }
+  table.page > tbody > tr > td { vertical-align: top; padding: 0 14mm; }
+  .doc-header { padding: 7mm 14mm 4mm; border-bottom: 2px solid #ff5a00; }
+  .header-grid { display: flex; gap: 10mm; align-items: flex-start; }
+  .header-grid .col-left { width: 34mm; flex: 0 0 34mm; }
+  .header-grid .col-mid { flex: 1 1 auto; font-size: 8.5pt; color: #475467; }
+  .header-grid .col-right { width: 58mm; flex: 0 0 58mm; font-size: 8.5pt; }
+  .logo { max-width: 34mm; max-height: 22mm; object-fit: contain; display: block; }
+  .logo-fallback {
+    width: 34mm; height: 18mm; border-radius: 3mm; background: #172033; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-weight: 800; letter-spacing: .04em; font-size: 9pt;
+  }
+  .company-name { font-weight: 700; color: #172033; font-size: 9.5pt; margin-bottom: 1mm; }
+  .meta-row { display: flex; justify-content: space-between; gap: 2mm; padding: .5mm 0; }
+  .meta-row span { color: #667085; white-space: nowrap; }
+  .meta-row b { font-weight: 600; text-align: right; white-space: nowrap; }
+  .doc-title { margin: 4mm 0 1mm; font-size: 19pt; font-weight: 800; letter-spacing: .02em; color: #172033; }
+  .doc-subtitle { color: #667085; font-size: 8.5pt; margin-bottom: 3mm; }
+  h3 {
+    font-size: 8.5pt; text-transform: uppercase; letter-spacing: .12em; color: #ff5a00;
+    margin: 3.5mm 0 1.2mm; padding-bottom: .8mm; border-bottom: 1px solid #eaecf0;
+  }
+  h4 { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .08em; color: #475467; margin: 0 0 1.5mm; }
+  .card { border: 1px solid #eaecf0; border-radius: 2mm; padding: 2mm 3mm; }
+  .two-col { display: flex; gap: 4mm; }
+  .two-col > * { flex: 1 1 0; min-width: 0; }
+  .kv { width: 100%; border-collapse: collapse; }
+  .kv th { text-align: left; font-weight: 500; color: #667085; padding: .55mm 0; width: 34%; vertical-align: top; }
+  .kv td { padding: .55mm 0; vertical-align: top; }
+  .client-name { font-weight: 700; font-size: 11pt; margin-bottom: 1.5mm; }
+  .stop { width: 50%; vertical-align: top; padding: 0 3mm 0 0 !important; }
+  .stop-name { font-weight: 700; }
+  .muted { color: #667085; }
+  table.items { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+  table.items thead th {
+    background: #172033; color: #fff; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .06em;
+    text-align: left; padding: 2.2mm 3mm;
+  }
+  table.items tbody td { padding: 1.4mm 3mm; border-bottom: 1px solid #eaecf0; }
+  table.items tbody tr:nth-child(even) td { background: #fafbfc; }
+  .right { text-align: right; white-space: nowrap; }
+  table.totals { width: 82mm; margin-left: auto; border-collapse: collapse; margin-top: 3mm; }
+  table.totals td { padding: 1.4mm 0; white-space: nowrap; }
+  table.totals td.label { padding-right: 4mm; }
+  table.totals td.label { color: #475467; }
+  table.totals tr.grand td { border-top: 1.5px solid #172033; font-size: 12pt; font-weight: 800; color: #172033; padding-top: 2.2mm; }
+  .vat-note { font-size: 8pt; color: #667085; margin-top: 1.5mm; }
+  ul.terms { margin: 2mm 0 0; padding-left: 4.5mm; }
+  ul.terms li { margin-bottom: 1.4mm; }
+  .doc-footer { padding: 3mm 14mm 6mm; border-top: 1px solid #eaecf0; margin-top: 4mm; font-size: 7.5pt; color: #667085; }
+  .doc-footer .thanks { font-weight: 700; color: #172033; font-size: 9pt; margin-bottom: 1mm; }
+  tr, td, th { page-break-inside: avoid; }
+  .section { page-break-inside: avoid; }
+</style></head><body>
+<table class="page">
+  <thead><tr><td>
+    <div class="doc-header">
+      <div class="header-grid">
+        <div class="col-left">${logoBlock}</div>
+        <div class="col-mid">
+          <div class="company-name">${escapeHtml(companyName)}</div>
+          ${companyContact}
+        </div>
+        <div class="col-right">${metaRows}</div>
       </div>
     </div>
-    <div class="box">
-      <h2>${L.cargo}</h2>
-      <div class="muted">${escapeHtml(s.cargo?.type)} · ${escapeHtml(s.cargo?.weightKg ?? '—')} kg · ${escapeHtml(s.cargo?.pallets ?? '—')} pal · ${escapeHtml(s.cargo?.volumeM3 ?? '—')} m³</div>
+  </td></tr></thead>
+  <tfoot><tr><td>
+    <div class="doc-footer">
+      <div class="thanks">${DOC.thankYou}</div>
+      <div>${footerContact}</div>
     </div>
-    <h2>${L.services}</h2>
-    <table><thead><tr><th>${L.description}</th><th class="right">${L.amount}</th></tr></thead><tbody>${rows}</tbody></table>
-    <table class="totals">
-      <tr><td>${L.net}</td><td class="right">${escapeHtml(money(s.price?.net, s.currency))}</td></tr>
-      <tr><td>${escapeHtml(vatLabel)}</td><td class="right">${escapeHtml(money(s.price?.vat, s.currency))}</td></tr>
-      <tr class="grand"><td>${L.total}</td><td class="right">${escapeHtml(money(s.price?.gross, s.currency))}</td></tr>
-    </table>
-    ${s.terms?.validityDays || s.terms?.paymentTermsDays ? `<div class="box muted">${L.validUntil}: ${escapeHtml(s.terms?.validUntil || `${s.terms?.validityDays} ${L.days}`)} · ${L.paymentTerms}: ${escapeHtml(s.terms?.paymentTermsDays ?? '—')} ${L.days}</div>` : ''}
-    ${s.terms?.note ? `<div class="box muted"><b>${L.terms}:</b> ${escapeHtml(s.terms.note)}</div>` : ''}
-  </body></html>`;
+  </td></tr></tfoot>
+  <tbody><tr><td>
+    <div class="doc-title">${DOC.title}</div>
+    <div class="doc-subtitle">${escapeHtml(s.quoteNumber)} · ${DOC.version} v${escapeHtml(s.version)}${s.terms?.validUntil ? ` · ${DOC.validUntil} ${escapeHtml(formatDate(s.terms.validUntil))}` : ''}</div>
+
+    <div class="section">
+      <h3>${DOC.customer}</h3>
+      <div class="card">
+        <div class="client-name">${escapeHtml(s.client?.companyName || 'N/A')}</div>
+        ${customerRows ? `<table class="kv"><tbody>${customerRows}</tbody></table>` : ''}
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>${DOC.transport}</h3>
+      <div class="card">
+        <table style="width:100%;border-collapse:collapse"><tr>
+          ${stopBlock(DOC.pickup, pickup)}
+          ${stopBlock(DOC.delivery, delivery)}
+        </tr></table>
+      </div>
+    </div>
+
+    ${cargoRows ? `<div class="section">
+      <h3>${DOC.cargo}</h3>
+      <div class="card"><table class="kv"><tbody>${cargoRows}</tbody></table></div>
+    </div>` : ''}
+
+    <div class="section">
+      <h3>${DOC.price}</h3>
+      <table class="items">
+        <thead><tr><th>${DOC.description}</th><th class="right">${DOC.amount}</th></tr></thead>
+        <tbody>${priceRows}</tbody>
+      </table>
+      <table class="totals">
+        <tr><td class="label">${DOC.net}</td><td class="right">${moneyValue(net, currency)}</td></tr>
+        <tr><td class="label">${escapeHtml(vatLabel)}</td><td class="right">${vatValue === null ? 'N/A' : moneyValue(vatValue, currency)}</td></tr>
+        <tr class="grand"><td>${DOC.total === totalLabel ? DOC.total : totalLabel}</td><td class="right">${moneyValue(totalValue, currency)}</td></tr>
+      </table>
+      ${vatExplanation ? `<div class="vat-note">${escapeHtml(vatExplanation)}</div>` : ''}
+    </div>
+
+    <div class="section">
+      <h3>${DOC.terms}</h3>
+      <ul class="terms">${termsItems}</ul>
+    </div>
+  </td></tr></tbody>
+</table>
+</body></html>`;
 }

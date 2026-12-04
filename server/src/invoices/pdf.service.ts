@@ -85,6 +85,10 @@ export class PdfService implements OnModuleDestroy {
       await page.setRequestInterception(true);
       page.on('request', (request: any) => {
         const type = request.resourceType();
+        const url = String(request.url() || '');
+        // Inline images (company logo as data: URI) must render even though
+        // Chromium reports SVG data URIs as resourceType 'other'.
+        if (/^data:image\//i.test(url)) return request.continue();
         if (type === 'script' || type === 'xhr' || type === 'fetch' || type === 'websocket' || type === 'other') {
           return request.abort();
         }
