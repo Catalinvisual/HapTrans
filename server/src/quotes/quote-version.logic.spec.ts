@@ -2,6 +2,7 @@ import {
   buildQuoteSnapshot,
   formatQuoteNumber,
   quoteNumberYear,
+  quotePdfFileName,
   quoteSnapshotHtml,
   resolveQuoteLanguage,
 } from './quote-version.logic';
@@ -67,6 +68,27 @@ describe('quote numbering', () => {
 
   it('takes the year from the issue date in UTC', () => {
     expect(quoteNumberYear(new Date('2026-01-01T00:00:00Z'))).toBe(2026);
+  });
+
+  it('names the PDF with the offer number, issue date and client', () => {
+    expect(quotePdfFileName({
+      quoteNumber: 'HC-Q-2026-0001',
+      issuedAt: '2026-12-04T10:20:00.000Z',
+      clientName: 'GammaLog SRL',
+    })).toBe('Oferta - HC-Q-2026-0001 - 2026-12-04 - GammaLog SRL.pdf');
+  });
+
+  it('removes diacritics and unsafe characters from the client name', () => {
+    expect(quotePdfFileName({
+      quoteNumber: 'HC-Q-2026-0002',
+      issuedAt: '2026-12-04',
+      clientName: 'Tímisoara / Römork',
+    })).toBe('Oferta - HC-Q-2026-0002 - 2026-12-04 - Timisoara Romork.pdf');
+  });
+
+  it('omits the client and the date when they are unknown', () => {
+    expect(quotePdfFileName({ quoteNumber: 'HC-Q-2026-0003', issuedAt: null, clientName: null }))
+      .toBe('Oferta - HC-Q-2026-0003.pdf');
   });
 });
 

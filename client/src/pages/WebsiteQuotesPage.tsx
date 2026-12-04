@@ -34,6 +34,7 @@ import Pagination from '../components/Pagination';
 import PalletIcon from '../components/icons/PalletIcon';
 import WeightKgIcon from '../components/icons/WeightKgIcon';
 import QuoteRequestModal from '../components/QuoteRequestModal';
+import { archiveAndDownloadPdf, triggerBrowserDownload } from '../lib/pdfArchiveHelper';
 
 interface QuoteReply {
   id: string;
@@ -274,6 +275,8 @@ const WebsiteQuotesPage = () => {
   const offerOf = (quote: QuoteRequest) => versions[quote.id] || [];
   const latestVersion = (quote: QuoteRequest) =>
     offerOf(quote).reduce((max, row) => (Number(row.version) > max ? Number(row.version) : max), 0);
+  const latestQuoteNumber = (quote: QuoteRequest) =>
+    offerOf(quote).find((row) => Number(row.version) === latestVersion(quote))?.quoteNumber || '';
   const offerTotal = (quote: QuoteRequest) => {
     const latest = offerOf(quote).find((row) => Number(row.version) === latestVersion(quote));
     const value = latest ? Number(latest.totalAmount) : quote.estimatedPriceAmount;
@@ -371,15 +374,24 @@ const WebsiteQuotesPage = () => {
     setPdfBusy(`${quote.id}-${version}`);
     try {
       const res = await api.get(`/quotes/${quote.id}/versions/${version}/pdf`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
-      const a = document.createElement('a');
-      a.href = url;
-      // The server names the file after the offer number (HC-Q-YYYY-NNNN).
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      // The server names the file after the unique offer number, the issue date
+      // and the client: Oferta - HC-Q-2026-0001 - 2026-12-04 - Client SRL.pdf
       const disposition = String(res.headers?.['content-disposition'] || '');
       const named = /filename="?([^";]+)"?/.exec(disposition)?.[1];
-      a.download = named || `offer-${quote.id.slice(0, 8)}-v${version}.pdf`;
-      a.click();
-      window.URL.revokeObjectURL(url);
+      const row = offerOf(quote).find((item) => Number(item.version) === version);
+      const defaultFilename = named || `Oferta - ${row?.quoteNumber || quote.id.slice(0, 8)}.pdf`;
+      triggerBrowserDownload(blob, defaultFilename);
+      // Every downloaded offer is also filed in the HC-PDF shared folder, like
+      // the other generated PDFs. Archiving runs after the download, so the
+      // dispatcher never waits for the NAS.
+      void archiveAndDownloadPdf({
+        pdfBlob: blob,
+        defaultFilename,
+        sourceType: 'quote',
+        sourceId: `${quote.id}-v${version}`,
+        sourceReference: row?.quoteNumber || quote.companyName || quote.id,
+      });
     } catch (error) {
       console.error('Failed to download quote version', error);
       toast.error(qv('qv_error'));
@@ -745,6 +757,11 @@ const WebsiteQuotesPage = () => {
                         <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-bold text-text-secondary">
                           {qp('latest')} · v{latestVersion(selected)}
                         </span>
+                        {latestQuoteNumber(selected) && (
+                          <span className="rounded-full border border-primary/30 bg-card px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-primary">
+                            {latestQuoteNumber(selected)}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>

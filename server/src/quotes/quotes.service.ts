@@ -17,6 +17,7 @@ import {
   formatQuoteNumber,
   QuoteDocumentCompany,
   quoteNumberYear,
+  quotePdfFileName,
   quoteSnapshotHtml,
   resolveQuoteLanguage,
 } from './quote-version.logic';
@@ -724,13 +725,28 @@ export class QuotesService {
     }
   }
 
-  /** File name of a version's PDF, derived from its stored number. */
+  /**
+   * File name of a version's PDF: the unique offer number, the issue date and
+   * the client, so the file is recognisable both in the browser and in the
+   * HC-PDF shared folder where the NAS worker files it.
+   */
   async versionFileName(id: string, version: number): Promise<string> {
     const rows: any[] = await this.dataSource.query(
-      `SELECT "quoteNumber" FROM quote_versions WHERE "quoteRequestId" = $1 AND version = $2`, [id, version],
+      `SELECT v."quoteNumber", v."createdAt" AS "createdAt",
+              v.snapshot->>'issuedAt' AS "issuedAt",
+              q."companyName" AS "companyName"
+       FROM quote_versions v JOIN quote_requests q ON q.id = v."quoteRequestId"
+       WHERE v."quoteRequestId" = $1 AND v.version = $2`, [id, version],
     );
     if (!rows.length) throw new NotFoundException('Quote version not found');
-    return `${rows[0].quoteNumber || `HC-Q-${new Date().getUTCFullYear()}-${String(version).padStart(4, '0')}`}-v${version}.pdf`;
+    const row = rows[0];
+    return quotePdfFileName({
+      // A version is always numbered; the fallback only serves a row written
+      // before numbering existed.
+      quoteNumber: row.quoteNumber || `HC-Q-${quoteNumberYear(new Date())}-${String(version).padStart(4, '0')}`,
+      issuedAt: row.issuedAt || row.createdAt || null,
+      clientName: row.companyName || null,
+    });
   }
 }
 

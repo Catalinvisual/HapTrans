@@ -616,8 +616,9 @@ async function bootstrap() {
     origin: corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: true,
-    // Lets the TMS read whether an invoice already existed for the order.
-    exposedHeaders: ['X-Invoice-Existing'],
+    // Lets the TMS read whether an invoice already existed for the order, and
+    // the generated file name of a downloaded PDF (offer number, date, client).
+    exposedHeaders: ['X-Invoice-Existing', 'Content-Disposition'],
   });
   
   app.use(helmet());

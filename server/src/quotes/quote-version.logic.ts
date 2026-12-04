@@ -34,6 +34,45 @@ export function quoteNumberYear(date: Date = new Date()): number {
   return date.getUTCFullYear();
 }
 
+/** Part of a file name: diacritics removed, unsafe characters as spaces. */
+function fileNamePart(value: string | null | undefined, maxLength: number): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+}
+
+/** Issue date of an offer as `YYYY-MM-DD`; anything unreadable is omitted. */
+function issueDay(value?: string | Date | null): string {
+  if (!value) return '';
+  const text = typeof value === 'string' ? value : value.toISOString();
+  const direct = /^(\d{4}-\d{2}-\d{2})/.exec(text);
+  if (direct) return direct[1];
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+}
+
+/**
+ * Readable file name of a printable offer, used for the browser download and
+ * for the HC-PDF shared folder:
+ * `Oferta - HC-Q-2026-0001 - 2026-12-04 - Client SRL.pdf`.
+ * The unique offer number keeps every file apart, the issue date and the
+ * client name make it recognisable without opening it.
+ */
+export function quotePdfFileName(input: {
+  quoteNumber: string;
+  issuedAt?: string | Date | null;
+  clientName?: string | null;
+}): string {
+  const number = String(input?.quoteNumber ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 48);
+  const parts = ['Oferta', number, issueDay(input?.issuedAt), fileNamePart(input?.clientName, 60)];
+  return `${parts.filter(Boolean).join(' - ')}.pdf`;
+}
+
 export interface SnapshotVat {
   net: number | null;
   vat: number | null;

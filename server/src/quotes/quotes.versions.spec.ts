@@ -485,9 +485,15 @@ describe('QuotesService offer versions', () => {
       expect(html).toContain('1500.00 EUR');
     });
 
-    it('names the file after the stored offer number', async () => {
-      query.mockImplementation(async () => [{ quoteNumber: 'HC-Q-2026-0003' }]);
-      await expect(service.versionFileName('q-1', 2)).resolves.toBe('HC-Q-2026-0003-v2.pdf');
+    it('names the file after the offer number, its issue date and the client', async () => {
+      query.mockImplementation(async () => [{
+        quoteNumber: 'HC-Q-2026-0003',
+        createdAt: '2026-12-03T09:00:00.000Z',
+        issuedAt: '2026-12-03T09:00:00.000Z',
+        companyName: 'Acme SRL',
+      }]);
+      await expect(service.versionFileName('q-1', 2))
+        .resolves.toBe('Oferta - HC-Q-2026-0003 - 2026-12-03 - Acme SRL.pdf');
     });
   });
 });
