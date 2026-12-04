@@ -11,6 +11,8 @@ import { join } from 'path';
 import * as fs from 'fs';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
+import { materializeMissingTables, pgColType } from './db/entity-tables';
+import { assertSafeDatabaseTarget, UnsafeDatabaseHostError } from './db/startup-guard';
 
 /** Only a real loopback socket may skip the development-only limits. */
 function isLoopbackAddress(address?: string | null): boolean {
@@ -50,6 +52,8 @@ async function preFlightDbFix(): Promise<void> {
     return;
   }
   try {
+    // Same rule as bootstrap(): never open a production connection by accident.
+    assertSafeDatabaseTarget();
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { Client } = require('pg');
     // `DATABASE_URL` wins (production); otherwise the same DB_* variables the
@@ -442,6 +446,7 @@ async function preFlightDbFix(): Promise<void> {
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceMin" numeric(12,2)`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "estimatedPriceMax" numeric(12,2)`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "quoteLanguage" character varying(5)`,
+      `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "companyId" uuid`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "clientEstimateAmount" numeric(12,2)`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "clientEstimateMin" numeric(12,2)`,
       `ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "clientEstimateMax" numeric(12,2)`,
@@ -492,82 +497,6 @@ async function preFlightDbFix(): Promise<void> {
 // order_stops, planning_*) are RECREATED fully-shaped on live databases - no
 // more 'relation "clients" does not exist' breaking cron/login.
 // ---------------------------------------------------------------------------
-function pgColType(col: any): string {
-  const t = String(col.type || '').toLowerCase();
-  if (t === 'uuid') return 'uuid';
-  if (t === 'boolean' || t === 'bool') return 'boolean';
-  if (t.includes('json')) return t === 'jsonb' ? 'jsonb' : 'json';
-  if (t.includes('int')) {
-    if (t.includes('bigint')) return 'bigint';
-    if (t.includes('smallint')) return 'smallint';
-    return 'integer';
-  }
-  if (t.includes('numeric') || t.includes('decimal') || t.includes('money')) return 'numeric';
-  if (t.includes('real') || t === 'float4') return 'real';
-  if (t.includes('double') || t === 'float8') return 'double precision';
-  if (t === 'float') return 'numeric';
-  if (t.includes('timestamp')) return t.includes('with time zone') || t.includes('timestamptz') ? 'timestamptz' : 'timestamp';
-  if (t === 'date') return 'date';
-  if (t === 'datetime') return 'timestamp';
-  if (t === 'time') return 'time';
-  if (t.includes('text')) return 'text';
-  if (t.includes('char') || t === 'string') return col.length ? `varchar(${col.length})` : 'varchar';
-  return 'varchar';
-}
-
-async function ensureEntityTables(ds: DataSource): Promise<void> {
-  let listed;
-  try {
-    listed = await ds.query(`SELECT tablename FROM pg_tables WHERE schemaname='public'`);
-  } catch {
-    return;
-  }
-  const exists = new Set((listed as Array<{ tablename: string }>).map(r => r.tablename));
-  const enumsByName = new Map<string, Array<string>>();
-  for (const meta of ds.entityMetadatas) {
-    if (exists.has(meta.tableName)) continue;
-    const enumDefs: string[] = [];
-    const cols: string[] = [];
-    for (const col of meta.columns) {
-      const typeName = `${meta.tableName}_${col.databaseName}_enum`;
-      let t = pgColType(col);
-      if (col.enum && Array.isArray(col.enum) && col.enum.length) {
-        if (!enumsByName.has(typeName)) {
-          enumsByName.set(typeName, col.enum.map(v => String(v)));
-          enumDefs.push(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname='${typeName}') THEN CREATE TYPE "${typeName}" AS ENUM (${col.enum.map((v: unknown) => `'${String(v)}'`).join(', ')}); END IF; END $$;`);
-        }
-        t = `"${typeName}"`;
-      }
-      let nullable = col.isNullable ? '' : ' NOT NULL';
-      let dflt = '';
-      if (col.isGenerated && col.generationStrategy === 'uuid') {
-        dflt = ' DEFAULT gen_random_uuid()';
-      } else if (col.default !== undefined) {
-        const dv = typeof col.default === 'function' ? col.default() : col.default;
-        if (typeof dv === 'boolean') dflt = ` DEFAULT ${dv}`;
-        else if (typeof dv === 'number') dflt = ` DEFAULT ${dv}`;
-        else if (typeof dv === 'string') {
-          const s = dv.toLowerCase();
-          dflt = /^(current_timestamp|now\(\)|true|false|[0-9]+)$/.test(s) || dv.startsWith('gen_random_uuid') ? ` DEFAULT ${dv}` : ` DEFAULT '${dv}'`;
-        }
-      }
-      cols.push(`"${col.databaseName}" ${t}${nullable}${dflt}`);
-    }
-    if (!cols.length) continue;
-    for (const e of enumDefs) {
-      try { await ds.query(e); } catch { /* type may already exist */ }
-    }
-    const pk = meta.primaryColumns[0]?.databaseName;
-    try {
-      await ds.query(`CREATE TABLE IF NOT EXISTS "${meta.tableName}" (${cols.join(', ')}${pk ? `, PRIMARY KEY ("${pk}")` : ''})`);
-      Logger.log(`materialized missing table: ${meta.tableName}`, 'DB');
-      exists.add(meta.tableName);
-    } catch (err) {
-      Logger.error(`materialize failed for ${meta.tableName}: ${(err as Error).message}`, undefined, 'DB');
-    }
-  }
-}
-
 // Deterministic column-ensure pass. synchronize() is intentionally NOT used on
 // live databases: it is slow (tens of minutes of retries), non-deterministic in
 // ordering, and its DROP-ish behaviors are unsafe. Instead we simply ensure
@@ -620,11 +549,23 @@ async function ensureEntityColumns(ds: DataSource): Promise<void> {
 }
 
 async function bootstrap() {
+  // A local or test process must never reach a production database: .env files
+  // carry DATABASE_URL and a plain `node dist/main.js` would migrate it.
+  try {
+    const target = assertSafeDatabaseTarget();
+    Logger.log(`database target accepted: host=${target.host || 'none'} source=${target.source}`, 'DB');
+  } catch (error) {
+    if (error instanceof UnsafeDatabaseHostError) {
+      Logger.error(error.message, undefined, 'DB');
+      process.exit(1);
+    }
+    throw error;
+  }
   bootDbDiagnostic();
   await preFlightDbFix();
   const app = await NestFactory.create(AppModule);
   const dataSource = app.get(DataSource);
-  await ensureEntityTables(dataSource);
+  await materializeMissingTables(dataSource);
   await ensureEntityColumns(dataSource);
   app.setGlobalPrefix('api');
   (app.getHttpAdapter().getInstance() as express.Express).set('trust proxy', 1);

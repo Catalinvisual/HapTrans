@@ -143,6 +143,10 @@ export class QuoteRequest {
   @Column({ type: 'boolean', default: false, nullable: true })
   holidaySurcharge: boolean;
 
+  /** Owning company. Null keeps legacy rows in the default company. */
+  @Column({ type: 'uuid', nullable: true })
+  companyId: string;
+
   @Column({ type: 'enum', enum: QuoteStatus, default: QuoteStatus.NEW })
   status: QuoteStatus;
 

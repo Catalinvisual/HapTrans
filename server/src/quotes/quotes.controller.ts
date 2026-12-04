@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Patch, Param, Res, Req, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { QuotesService } from './quotes.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PdfService } from '../invoices/pdf.service';
 
@@ -12,9 +13,12 @@ export class QuotesController {
   ) {}
 
   @Post()
+  @UseGuards(OptionalJwtAuthGuard)
   @UseInterceptors(FileInterceptor('attachment'))
-  async create(@Body() body: any, @UploadedFile() file?: Express.Multer.File) {
+  async create(@Body() body: any, @UploadedFile() file?: Express.Multer.File, @Req() req?: any) {
     const data = { ...body };
+    // A signed-in caller's company owns the request; the body cannot set it.
+    data.companyId = req?.user?.companyId ?? null;
     
     // Parse boolean fields
     if (data.isUrgent === 'true' || data.isUrgent === true) {
@@ -47,13 +51,14 @@ export class QuotesController {
 
   @UseGuards(JwtAuthGuard)
   @Get()
-  async findAll() {
-    return this.quotesService.findAll();
+  async findAll(@Req() req: any) {
+    return this.quotesService.findAll(req?.user?.companyId ?? null);
   }
 
   @UseGuards(JwtAuthGuard)
   @Patch(':id')
-  async updateStatus(@Param('id') id: string, @Body('status') status: string) {
+  async updateStatus(@Param('id') id: string, @Body('status') status: string, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.updateStatus(id, status);
   }
 
@@ -62,21 +67,24 @@ export class QuotesController {
   async replyToQuote(
     @Param('id') id: string,
     @Body() replyData: any,
-    @Body('sentBy') sentBy?: string
+    @Body('sentBy') sentBy?: string,
+    @Req() req?: any
   ) {
-    // In a real app we might get the admin user from Req().user, but for now we accept it in the body
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.replyToQuote(id, replyData);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/convert')
-  async convertToTrip(@Param('id') id: string) {
+  async convertToTrip(@Param('id') id: string, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.convertToTrip(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/convert-to-order')
-  async convertToOrder(@Param('id') id: string) {
+  async convertToOrder(@Param('id') id: string, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.convertToOrder(id);
   }
 
@@ -84,7 +92,8 @@ export class QuotesController {
   /** Server-side price for this request, plus the payload to freeze a version. */
   @UseGuards(JwtAuthGuard)
   @Post(':id/calculate')
-  calculate(@Param('id') id: string, @Body() body: any) {
+  async calculate(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.calculateOffer(id, {
       vatCountry: body?.vatCountry ?? null,
       language: body?.language ?? null,
@@ -93,26 +102,30 @@ export class QuotesController {
 
   @UseGuards(JwtAuthGuard)
   @Get(':id/versions')
-  listVersions(@Param('id') id: string) {
+  async listVersions(@Param('id') id: string, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.listVersions(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/versions')
-  createVersion(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+  async createVersion(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.createVersion(id, body, req.user);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post(':id/versions/:version/accept')
-  acceptVersion(@Param('id') id: string, @Param('version') version: string, @Req() req: any) {
+  async acceptVersion(@Param('id') id: string, @Param('version') version: string, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.acceptVersion(id, Number(version), req.user);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get(':id/versions/:version/pdf')
-  async versionPdf(@Param('id') id: string, @Param('version') version: string, @Res() res: any) {
+  async versionPdf(@Param('id') id: string, @Param('version') version: string, @Res() res: any, @Req() req?: any) {
     // Rendered from the frozen snapshot; the file name carries the offer number.
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     const html = await this.quotesService.versionHtml(id, Number(version));
     const fileName = await this.quotesService.versionFileName(id, Number(version));
     const buffer = await this.pdfService.generatePdfFromHtml(html);

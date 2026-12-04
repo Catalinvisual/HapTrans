@@ -69,7 +69,8 @@ export default function SettingsPage() {
   } | null>(null);
   
   useEffect(() => {
-    api.get('/public/company-settings').then(res => {
+    // Signed-in users read their own company's settings, not the public default.
+    api.get('/settings/company').then(res => {
       if (res.data && Object.keys(res.data).length > 0) {
         updateCompany(res.data);
         setFormData(res.data);
@@ -214,6 +215,19 @@ export default function SettingsPage() {
     label: getLabel("Address (Street, No.)", "Adresă (Str., Nr.)", "Adres (Straat, Nr.)", "Adresse (Straße, Nr.)", "Adresse (Rue, N°)", "Adres (Ulica, Nr)", "Dirección (Calle, Nº)"),
     colSpan: true
   }, {
+    key: 'postalCode',
+    label: getLabel("Postal Code", "Cod poștal", "Postcode", "Postleitzahl", "Code postal", "Kod pocztowy", "Código postal")
+  }, {
+    key: 'city',
+    label: getLabel("City", "Oraș", "Stad", "Stadt", "Ville", "Miasto", "Ciudad")
+  }, {
+    key: 'country',
+    label: getLabel("Country", "Țară", "Land", "Land", "Pays", "Kraj", "País")
+  }, {
+    key: 'website',
+    label: getLabel("Website", "Website", "Website", "Website", "Site web", "Strona internetowa", "Sitio web"),
+    colSpan: true
+  }, {
     key: 'bank',
     label: getLabel("Bank", "Bancă", "Bank", "Bank", "Banque", "Bank", "Banco")
   }, {
@@ -245,17 +259,17 @@ export default function SettingsPage() {
   return <div className="space-y-4 animate-fade-in max-w-5xl">
 
       {/* Sticky action header */}
-      <div className="sticky top-0 z-30 h-[50px] flex items-center justify-between gap-3 px-4 -mx-4 sm:-mx-6 bg-card/95 backdrop-blur-md border-b border-border">
+      <div className="sticky top-0 z-30 h-[50px] flex items-center justify-between gap-2 px-4 -mx-4 sm:-mx-6 bg-card/95 backdrop-blur-md border-b border-border">
         <div className="min-w-0">
           <h1 className="text-[15px] font-black tracking-tight text-text leading-tight">{getLabel("System Settings", "Setări Sistem", "Systeeminstellingen", "Systemeinstellungen", "Paramètres Système", "Ustawienia Systemu", "Configuración del Sistema")}</h1>
           <p className="text-[11px] text-text-secondary hidden sm:block truncate">{getLabel("Configure company details, tariffs, and application connections.", "Configurează datele firmei, tarifele și conexiunile aplicației.", "Configureer bedrijfsgegevens, tarieven en app-verbindingen.", "Konfigurieren Sie Firmendaten, Tarife und App-Verbindungen.", "Configurez les données de l'entreprise, les tarifs et les connexions de l'application.", "Skonfiguruj dane firmy, taryfy i połączenia aplikacji.", "Configure los datos de la empresa, las tarifas y las conexiones de la aplicación.")}</p>
         </div>
         {canGeneralSettings && <div className="flex items-center gap-2 shrink-0">
           <button onClick={handleReset} className="btn-secondary !py-1.5 !px-3 text-xs font-bold flex items-center gap-1.5">
-            <RefreshCw className="w-3.5 h-3.5" /> {getLabel("Reset Fields", "Resetează Câmpurile", "Velden Herstellen", "Felder Zurücksetzen", "Réinitialiser les Champs", "Zresetuj Pola", "Restablecer Campos")}
+            <RefreshCw className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{getLabel("Reset Fields", "Resetează Câmpurile", "Velden Herstellen", "Felder Zurücksetzen", "Réinitialiser les Champs", "Zresetuj Pola", "Restablecer Campos")}</span>
           </button>
           <button onClick={handleSave} disabled={!dirty} className="btn-primary !py-1.5 !px-3 text-xs font-bold flex items-center gap-1.5 shadow-md shadow-primary/20 disabled:opacity-40 disabled:cursor-not-allowed">
-            <Save className="w-3.5 h-3.5" /> {getLabel("Save Changes", "Salvează Modificările", "Wijzigingen Opslaan", "Änderungen Speichern", "Enregistrer les Modifications", "Zapisz Zmiany", "Guardar Cambios")}
+            <Save className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{getLabel("Save Changes", "Salvează Modificările", "Wijzigingen Opslaan", "Änderungen Speichern", "Enregistrer les Modifications", "Zapisz Zmiany", "Guardar Cambios")}</span>
           </button>
         </div>}
       </div>

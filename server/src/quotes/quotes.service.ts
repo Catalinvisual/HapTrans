@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import { QuoteRequest, QuoteStatus } from './quote.entity';
 import { Order } from '../orders/order.entity';
 import { ResendService } from '../email/resend.service';
@@ -15,6 +15,7 @@ import { QuotePricingService } from '../pricing/quote-pricing.service';
 import {
   buildQuoteSnapshot,
   formatQuoteNumber,
+  QuoteDocumentCompany,
   quoteNumberYear,
   quoteSnapshotHtml,
   resolveQuoteLanguage,
@@ -37,11 +38,31 @@ export class QuotesService {
     private quotePricing: QuotePricingService,
   ) {}
 
-  async findAll() {
-    return this.repo.find({ 
+  async findAll(companyId?: string | null) {
+    return this.repo.find({
+      where: companyId ? { companyId } : { companyId: IsNull() },
       order: { createdAt: 'DESC' },
-      relations: ['replies']
+      relations: ['replies'],
     });
+  }
+
+  /**
+   * A company only sees its own quote requests. Legacy rows without a company
+   * belong to the default company. Another company's quote is reported as not
+   * found, so its existence is not leaked.
+   */
+  async assertCompanyAccess(id: string, companyId?: string | null): Promise<void> {
+    // A malformed id is not an existing quote: reject it before touching SQL.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id))) {
+      throw new NotFoundException('Quote not found');
+    }
+    const rows: any[] = await this.dataSource.query(
+      `SELECT "companyId" FROM quote_requests WHERE id = $1::uuid`, [id],
+    );
+    if (!rows.length) throw new NotFoundException('Quote not found');
+    const owner = rows[0].companyId || null;
+    const mine = companyId || null;
+    if (owner !== mine) throw new NotFoundException('Quote not found');
   }
 
   async create(data: Partial<QuoteRequest>) {
@@ -53,6 +74,8 @@ export class QuotesService {
       return Number.isFinite(n) ? n : null;
     };
     const raw = data as any;
+    // Ownership is set by the authenticated route, never by the request body.
+    data.companyId = (data as any).companyId || null;
 
     // Anything arriving on the public form is a client estimate, never a price.
     // It goes to the `clientEstimate*` columns and can never be inherited by an
@@ -480,6 +503,17 @@ export class QuotesService {
       // universal default, so an unconfigured rule stays null.
       paymentTermsDays: body?.paymentTermsDays ?? pricingSettings?.paymentTermsDays ?? null,
       services,
+      // Additive document facts, recorded when they exist. Nothing is invented:
+      // a missing address simply does not appear on the offer.
+      clientAddress: body?.clientAddress ?? null,
+      clientVatNumber: body?.clientVatNumber ?? null,
+      loadingTime: body?.loadingTime ?? quote.loadingTime ?? null,
+      unloadingTime: body?.unloadingTime ?? quote.unloadingTime ?? null,
+      transportMode: body?.transportMode ?? quote.truckType ?? null,
+      loadingMeters: body?.loadingMeters ?? null,
+      pickup: body?.pickup ?? null,
+      delivery: body?.delivery ?? null,
+      author: { id: user?.id ?? null, name: user?.name || user?.email || null },
       pricing: {
         rulesVersion: body?.pricing?.rulesVersion ?? null,
         rulesSource: body?.pricing?.rulesSource ?? null,
@@ -648,7 +682,45 @@ export class QuotesService {
     const snapshot = row.snapshot?.schemaVersion === 1
       ? row.snapshot
       : legacySnapshot(row);
-    return quoteSnapshotHtml(snapshot);
+    const owner: any[] = await this.dataSource.query(
+      `SELECT "companyId" FROM quote_requests WHERE id = $1::uuid`, [id],
+    );
+    const company = await this.companyProfile(owner?.[0]?.companyId || null);
+    return quoteSnapshotHtml(snapshot, { company });
+  }
+
+  /**
+   * Company identity printed on the offer, read from Settings. Presentation
+   * only: a missing setting is omitted, never replaced with invented data.
+   */
+  async companyProfile(companyId?: string | null): Promise<QuoteDocumentCompany | null> {
+    try {
+      const rows: any[] = await this.dataSource.query(
+        `SELECT "value" FROM website_cms WHERE "key" = $1`,
+        [companyId ? `company_settings_${companyId}` : 'company_settings'],
+      );
+      const raw = rows?.[0]?.value;
+      const stored = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!stored || typeof stored !== 'object') return null;
+      return {
+        name: stored.name ?? null,
+        address: stored.address ?? null,
+        postalCode: stored.postalCode ?? stored.zipCode ?? null,
+        city: stored.city ?? null,
+        country: stored.country ?? null,
+        phone: stored.phone ?? null,
+        email: stored.email ?? null,
+        website: stored.website ?? null,
+        vatNumber: stored.cui ?? stored.vatNumber ?? null,
+        regNo: stored.regNo ?? null,
+        bank: stored.bank ?? null,
+        iban: stored.iban ?? null,
+        logoUrl: stored.logo ?? null,
+      };
+    } catch {
+      // A missing settings table must not stop an offer from being printed.
+      return null;
+    }
   }
 
   /** File name of a version's PDF, derived from its stored number. */

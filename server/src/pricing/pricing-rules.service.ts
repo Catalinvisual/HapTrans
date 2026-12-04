@@ -60,8 +60,26 @@ export class PricingRulesService implements OnModuleInit {
       `SELECT id, "companyId" AS "companyId", key, value::float AS value, "valueText",
               unit, enabled, "validFrom", "validTo", notes
        FROM ${TABLE} WHERE ${where}
-       ORDER BY key, "validFrom" DESC`,
+       ORDER BY key, ("companyId" IS NULL), "validFrom" DESC`,
+      // A company's own rule wins over the default rule for the same key.
       params,
+    );
+    return (rows || []).map((row: any) => ({
+      ...row,
+      value: row.value === null || row.value === undefined ? null : Number(row.value),
+      validFrom: day(row.validFrom),
+      validTo: row.validTo ? day(row.validTo) : null,
+    }));
+  }
+
+  /** Only the rows owned by one company (the default company owns the NULL rows). */
+  private async listOwn(companyId: string | null): Promise<PricingRuleRow[]> {
+    const rows = await this.dataSource.query(
+      `SELECT id, "companyId" AS "companyId", key, value::float AS value, "valueText",
+              unit, enabled, "validFrom", "validTo", notes
+       FROM ${TABLE} WHERE "companyId" IS NOT DISTINCT FROM $1::uuid
+       ORDER BY key, "validFrom" DESC`,
+      [companyId],
     );
     return (rows || []).map((row: any) => ({
       ...row,
@@ -145,7 +163,12 @@ export class PricingRulesService implements OnModuleInit {
         errors: [{ key: '', field: 'key', message: 'no rules submitted' }],
       };
     }
-    const existing = await this.list();
+    // A company edits only its own rules; the default company keeps the
+    // legacy rows. Cross-company edits are impossible by construction.
+    const companyId = user?.companyId ?? null;
+    // Only the caller's own rows take part in a save: the shared default rules
+    // stay read-only for a company and can never be rewritten by it.
+    const existing = await this.listOwn(companyId);
     const errors: RuleValidationError[] = [];
     const prepared: Array<RuleInput & { validFrom: string; replaceId?: string | null }> = [];
     // A new version closes the previous open-ended period the day before it
@@ -186,7 +209,7 @@ export class PricingRulesService implements OnModuleInit {
     if (errors.length) return { success: false, inserted: 0, errors };
 
     for (const [id, validTo] of closures) {
-      await this.closeRule(id, validTo);
+      await this.closeRule(id, validTo, companyId);
     }
 
     let inserted = 0;
@@ -198,16 +221,31 @@ export class PricingRulesService implements OnModuleInit {
       const valueText = isModes ? String(rule.valueText ?? '').trim() : null;
       const enabled = rule.enabled !== false;
       const notes = rule.notes ?? (user?.email ? `saved by ${user.email}` : null);
+      // Replacing a row written the same day only works inside the caller's
+      // own company. When the only open row belongs to the default company the
+      // UPDATE matches nothing and the company gets its own row instead, so a
+      // company edit never rewrites shared defaults.
+      let replaced = false;
       if (rule.replaceId) {
-        await this.dataSource.query(
+        const updated: any[] = await this.dataSource.query(
           `UPDATE ${TABLE} SET value = $1, "valueText" = $2, unit = $3, enabled = $4, notes = $5, "updatedAt" = now()
-           WHERE id = $6::uuid`,
-          [value, valueText, unit, enabled, notes, rule.replaceId],
+           WHERE id = $6::uuid AND "companyId" IS NOT DISTINCT FROM $7::uuid RETURNING id`,
+          [value, valueText, unit, enabled, notes, rule.replaceId, companyId],
         );
-      } else {
+        // Only a returned row means this company's row was actually rewritten;
+        // an empty result must fall through to an insert of its own row.
+        replaced = Array.isArray(updated) && updated.length > 0 && Boolean(updated[0] && updated[0].id);
+      }
+      if (!replaced) {
         await this.dataSource.query(
-          `INSERT INTO ${TABLE} (key, value, "valueText", unit, enabled, "validFrom", "validTo", notes)
-           VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8) RETURNING id`,
+          // One row per (company, key, valid-from): saving the same day twice
+          // corrects that row instead of failing on the unique index.
+          `INSERT INTO ${TABLE} (key, value, "valueText", unit, enabled, "validFrom", "validTo", notes, "companyId")
+           VALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, $9::uuid)
+           ON CONFLICT (COALESCE("companyId"::text, ''), key, "validFrom")
+           DO UPDATE SET value = EXCLUDED.value, "valueText" = EXCLUDED."valueText", unit = EXCLUDED.unit,
+                         enabled = EXCLUDED.enabled, "updatedAt" = now()
+           RETURNING id`,
           [
             rule.key,
             value,
@@ -217,6 +255,7 @@ export class PricingRulesService implements OnModuleInit {
             rule.validFrom,
             rule.validTo ? day(rule.validTo) : null,
             notes,
+            companyId,
           ],
         );
       }
@@ -231,10 +270,11 @@ export class PricingRulesService implements OnModuleInit {
     return resolved.settings;
   }
 
-  private async closeRule(id: string, validTo: string) {
+  private async closeRule(id: string, validTo: string, companyId: string | null) {
     await this.dataSource.query(
-      `UPDATE ${TABLE} SET "validTo" = $1::date, "updatedAt" = now() WHERE id = $2::uuid`,
-      [validTo, id],
+      `UPDATE ${TABLE} SET "validTo" = $1::date, "updatedAt" = now()
+       WHERE id = $2::uuid AND "companyId" IS NOT DISTINCT FROM $3::uuid`,
+      [validTo, id, companyId],
     );
   }
 

@@ -1,5 +1,5 @@
 import { EntityManager } from 'typeorm';
-import { Controller, Get, UseGuards, Post, Body } from '@nestjs/common';
+import { Controller, Get, UseGuards, Post, Body, Req } from '@nestjs/common';
 import { AppService } from './app.service';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { v2 as cloudinary } from 'cloudinary';
@@ -129,21 +129,35 @@ export class AppController {
 
 
 
+  /** Row key of a company's settings; the default company keeps the legacy key. */
+  private companySettingsKey(companyId: string | null): string {
+    return companyId ? `company_settings_${companyId}` : 'company_settings';
+  }
+
   @Post('settings/company')
   @UseGuards(JwtAuthGuard)
-  async saveCompanySettings(@Body() body: any) {
+  async saveCompanySettings(@Body() body: any, @Req() req: any) {
     try {
+      // Settings and logo belong to the caller's company: saving one company
+      // never changes another company's offer document.
+      const companyId: string | null = req?.user?.companyId ?? null;
+      const key = this.companySettingsKey(companyId);
       const jsonStr = JSON.stringify(body);
-      const existing = await this.em.query('SELECT * FROM website_cms WHERE \"key\" = \'company_settings\'');
+      const existing = await this.em.query('SELECT * FROM website_cms WHERE \"key\" = $1', [key]);
       if (existing.length > 0) {
-        await this.em.query('UPDATE website_cms SET \"value\" = $1 WHERE \"key\" = \'company_settings\'', [jsonStr]);
+        await this.em.query('UPDATE website_cms SET \"value\" = $1 WHERE \"key\" = $2', [jsonStr, key]);
       } else {
-        await this.em.query('INSERT INTO website_cms (\"key\", \"value\") VALUES (\'company_settings\', $1)', [jsonStr]);
+        await this.em.query('INSERT INTO website_cms (\"key\", \"value\") VALUES ($1, $2)', [key, jsonStr]);
       }
       if (body.logo && typeof body.logo === 'string' && body.logo.startsWith('http')) {
         try {
-          await this.em.query('UPDATE users SET \"companyLogoUrl\" = $1', [body.logo]);
-          await this.em.query('UPDATE website_cms SET \"value\" = $1 WHERE \"key\" IN (\'logo\', \'company_logo\', \'site_logo\')', [body.logo]);
+          if (companyId) {
+            await this.em.query('UPDATE users SET \"companyLogoUrl\" = $1 WHERE \"companyId\" = $2::uuid', [body.logo, companyId]);
+            await this.em.query('INSERT INTO website_cms (\"key\", \"value\") VALUES ($1, $2) ON CONFLICT (\"key\") DO UPDATE SET \"value\" = $2', [`logo_${companyId}`, body.logo]);
+          } else {
+            await this.em.query('UPDATE users SET \"companyLogoUrl\" = $1', [body.logo]);
+            await this.em.query('UPDATE website_cms SET \"value\" = $1 WHERE \"key\" IN (\'logo\', \'company_logo\', \'site_logo\')', [body.logo]);
+          }
         } catch (dbErr) {
           console.error('Failed to update logo in users and website_cms', dbErr);
         }
@@ -152,6 +166,22 @@ export class AppController {
     } catch (e) {
       console.error('Failed to save company settings', e);
       return { success: false };
+    }
+  }
+
+  @Get('settings/company')
+  @UseGuards(JwtAuthGuard)
+  async getOwnCompanySettings(@Req() req: any) {
+    try {
+      const key = this.companySettingsKey(req?.user?.companyId ?? null);
+      const res = await this.em.query('SELECT \"value\" FROM website_cms WHERE \"key\" = $1', [key]);
+      if (res.length > 0 && res[0].value) {
+        const raw = res[0].value;
+        return typeof raw === 'string' ? JSON.parse(raw) : raw;
+      }
+      return {};
+    } catch {
+      return {};
     }
   }
 

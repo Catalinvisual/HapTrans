@@ -14,9 +14,10 @@ export class PricingController {
 
   @UseGuards(JwtAuthGuard)
   @Get('rules')
-  async list(@Query('date') date?: string) {
-    const resolved = await this.rules.resolve(date || undefined);
-    const history = await this.rules.list().catch(() => []);
+  async list(@Query('date') date?: string, @Req() req?: any) {
+    const companyId = req?.user?.companyId ?? null;
+    const resolved = await this.rules.resolve(date || undefined, companyId);
+    const history = await this.rules.list(companyId).catch(() => []);
     return {
       success: true,
       date: resolved.date,
@@ -39,7 +40,7 @@ export class PricingController {
   async save(@Body() body: any, @Req() req: any) {
     const inputs = Array.isArray(body?.rules) ? body.rules : [body];
     const result = await this.rules.save(inputs, req?.user);
-    const resolved = await this.rules.resolve();
+    const resolved = await this.rules.resolve(undefined, req?.user?.companyId ?? null);
     return {
       ...result,
       version: resolved.version,
