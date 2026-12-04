@@ -404,7 +404,7 @@ describe('QuotesService offer versions', () => {
       } as any);
 
       const saved = quoteRepo.create.mock.calls[0][0];
-      expect(quotePricing.priceQuote).toHaveBeenCalledWith(2100, expect.objectContaining({ weightKg: '12000', pallets: '12' }));
+      expect(quotePricing.priceQuote).toHaveBeenCalledWith(2100, expect.objectContaining({ weightKg: '12000', pallets: '12' }), null);
       expect(saved.estimatedPriceAmount).toBe(2000);
       expect(saved.estimatedPriceMin).toBe(2000);
       expect(saved.estimatedPriceMax).toBe(2200);

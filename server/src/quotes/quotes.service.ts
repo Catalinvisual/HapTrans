@@ -114,7 +114,7 @@ export class QuotesService {
           night: raw.nightSurcharge,
           weekend: raw.weekendSurcharge,
           holiday: raw.holidaySurcharge,
-        });
+        }, raw.companyId ?? null);
         if (priced.success && priced.net !== undefined) {
           raw.estimatedPriceAmount = priced.net;
           raw.estimatedPriceMin = priced.minEstimate ?? null;
@@ -581,7 +581,7 @@ export class QuotesService {
       night: quote.nightSurcharge,
       weekend: quote.weekendSurcharge,
       holiday: quote.holidaySurcharge,
-    });
+    }, quote.companyId ?? null);
     if (!priced.success) return priced;
 
     const vatDate = new Date().toISOString().slice(0, 10);

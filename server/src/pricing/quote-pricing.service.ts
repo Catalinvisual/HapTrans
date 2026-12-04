@@ -37,11 +37,13 @@ export class QuotePricingService {
     private readonly em: EntityManager,
   ) {}
 
-  async priceQuote(distanceKm: number, body: any = {}): Promise<QuotePricingResult> {
+  async priceQuote(distanceKm: number, body: any = {}, companyId: string | null = null): Promise<QuotePricingResult> {
     const dist = Number(distanceKm);
     if (!(dist > 0)) return { success: false, error: 'distance_required' };
 
-    const resolved = await this.rules.resolve();
+    // The quote belongs to a company: price it with that company's rules (its
+    // own dated rows win over the shared defaults).
+    const resolved = await this.rules.resolve(undefined, companyId);
     if (resolved.missingRequired.length) {
       return {
         success: false,

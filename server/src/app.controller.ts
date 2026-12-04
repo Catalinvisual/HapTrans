@@ -153,7 +153,13 @@ export class AppController {
         try {
           if (companyId) {
             await this.em.query('UPDATE users SET \"companyLogoUrl\" = $1 WHERE \"companyId\" = $2::uuid', [body.logo, companyId]);
-            await this.em.query('INSERT INTO website_cms (\"key\", \"value\") VALUES ($1, $2) ON CONFLICT (\"key\") DO UPDATE SET \"value\" = $2', [`logo_${companyId}`, body.logo]);
+            // website_cms has no unique constraint on "key", so an upsert must
+            // be an update followed by an insert when no row matched.
+            const logoKey = `logo_${companyId}`;
+            const changed = await this.em.query('UPDATE website_cms SET \"value\" = $1 WHERE \"key\" = $2 RETURNING \"key\"', [body.logo, logoKey]);
+            if (!Array.isArray(changed) || changed.length === 0) {
+              await this.em.query('INSERT INTO website_cms (\"key\", \"value\") VALUES ($1, $2)', [logoKey, body.logo]);
+            }
           } else {
             await this.em.query('UPDATE users SET \"companyLogoUrl\" = $1', [body.logo]);
             await this.em.query('UPDATE website_cms SET \"value\" = $1 WHERE \"key\" IN (\'logo\', \'company_logo\', \'site_logo\')', [body.logo]);
@@ -234,8 +240,10 @@ export class AppController {
   }
 
   /** Prices one trip from the rules in force today, with their version. */
-  private async priceWithRules(distanceKm: number, body: any) {
-    const resolved = await this.pricingRules.resolve();
+  private async priceWithRules(distanceKm: number, body: any, companyId: string | null = null) {
+    // A signed-in dispatcher is priced with their own company's rules; the
+    // anonymous website keeps the default rules.
+    const resolved = await this.pricingRules.resolve(undefined, companyId);
     if (resolved.missingRequired.length) {
       return {
         success: false,
@@ -326,12 +334,12 @@ export class AppController {
    */
   @Post('pricing/quote')
   @UseGuards(JwtAuthGuard)
-  async quotePrice(@Body() body: any) {
+  async quotePrice(@Body() body: any, @Req() req: any) {
     const distanceKm = Number(body?.distanceKm);
     if (!(distanceKm > 0)) {
       return { success: false, error: 'distanceKm' };
     }
-    return this.priceWithRules(distanceKm, body);
+    return this.priceWithRules(distanceKm, body, req?.user?.companyId ?? null);
   }
 
   /**

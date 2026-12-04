@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { QuotesService } from './quotes.service';
 import { PricingRulesService } from '../pricing/pricing-rules.service';
+import { QuotePricingService } from '../pricing/quote-pricing.service';
 
 const COMPANY_A = '11111111-1111-4111-8111-111111111111';
 const COMPANY_B = '22222222-2222-4222-8222-222222222222';
@@ -39,6 +40,35 @@ describe('quote tenant isolation', () => {
     const { service, calls } = serviceWith([]);
     await expect(service.assertCompanyAccess('undefined', COMPANY_A)).rejects.toBeInstanceOf(NotFoundException);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('quote pricing uses the owning company rules', () => {
+  const pricingWith = (missingRequired: string[]) => {
+    const calls: any[][] = [];
+    const service = Object.create(QuotePricingService.prototype) as QuotePricingService;
+    (service as any).rules = {
+      // An incomplete catalogue returns before the fleet cost lookup, which is
+      // enough to observe exactly which company the rules were resolved for.
+      resolve: async (...args: any[]) => {
+        calls.push(args);
+        return { missingRequired, settings: {}, version: 'v1', source: 'database', disabled: [], unconfigured: [], rules: [] };
+      },
+    };
+    return { service, calls };
+  };
+
+  it('prices a company quote with that company\'s rules', async () => {
+    const { service, calls } = pricingWith(['base_rate_per_km']);
+    const result = await service.priceQuote(120, {}, COMPANY_B);
+    expect(result.success).toBe(false);
+    expect(calls[0][1]).toBe(COMPANY_B);
+  });
+
+  it('keeps the anonymous/default resolution when no company is given', async () => {
+    const { service, calls } = pricingWith(['base_rate_per_km']);
+    await service.priceQuote(120, {});
+    expect(calls[0][1]).toBe(null);
   });
 });
 
