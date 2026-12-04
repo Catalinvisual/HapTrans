@@ -12,6 +12,8 @@ import { useNavigate } from 'react-router-dom';
 import Pagination from '../components/Pagination';
 import PalletIcon from '../components/icons/PalletIcon';
 import WeightKgIcon from '../components/icons/WeightKgIcon';
+import QuoteRequestModal from '../components/QuoteRequestModal';
+import { useQuoteRequestT } from '../lib/quoteRequestI18n';
 interface QuoteReply {
   id: string;
   quoteRequestId: string;
@@ -382,7 +384,9 @@ const WebsiteQuotesPage = () => {
   const [expandedQuoteId, setExpandedQuoteId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  const [showNewQuote, setShowNewQuote] = useState(false);
   const qv = useCompactT(QUOTE_VERSIONS);
+  const tQuote = useQuoteRequestT();
   const [versions, setVersions] = useState<Record<string, any[]>>({});
   const [versionForm, setVersionForm] = useState({ amount: '', currency: 'EUR', validUntil: '', terms: '', vatCountry: '' });
   const [versionBusy, setVersionBusy] = useState(false);
@@ -622,6 +626,14 @@ const WebsiteQuotesPage = () => {
         }} className="text-sm text-primary hover:text-primary-dark font-medium whitespace-nowrap px-2">
               {tLocal('clear_filters')}
             </button>}
+          <button
+            type="button"
+            onClick={() => setShowNewQuote(true)}
+            className="btn-primary flex w-full items-center justify-center gap-1.5 whitespace-nowrap px-3 py-2 text-xs font-bold sm:w-auto"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {tQuote('new_quote')}
+          </button>
         </div>
       </div>
 
@@ -968,6 +980,12 @@ const WebsiteQuotesPage = () => {
       })}
       </div>
       <Pagination currentPage={currentPage} totalItems={filteredQuotes.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
+
+      <QuoteRequestModal
+        isOpen={showNewQuote}
+        onClose={() => setShowNewQuote(false)}
+        onCreated={() => { fetchQuotes(); setCurrentPage(1); setStatusFilter('all'); setDateFilter(''); }}
+      />
     </div>;
 };
 export default WebsiteQuotesPage;

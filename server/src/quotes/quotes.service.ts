@@ -65,7 +65,7 @@ export class QuotesService {
     if (owner !== mine) throw new NotFoundException('Quote not found');
   }
 
-  async create(data: Partial<QuoteRequest>) {
+  async create(data: Partial<QuoteRequest>, options: { notifyClient?: boolean } = {}) {
     // Estimates are stored as numbers. A formatted price string ("€250 – €260")
     // is never persisted: it is dropped, and the numeric fields carry the value.
     const numeric = (value: any): number | null => {
@@ -131,8 +131,9 @@ export class QuotesService {
     const quote = this.repo.create(data);
     const saved = await this.repo.save(quote);
     
-    // Send confirmation email
-    if (saved.email && saved.companyName) {
+    // Send confirmation email (public form only; a dispatcher-created request
+    // must not mail the client an unrequested confirmation).
+    if (options.notifyClient !== false && saved.email && saved.companyName) {
       await this.resendService.sendQuoteConfirmationEmail(saved.email, saved.companyName, (data as any).company);
     }
     

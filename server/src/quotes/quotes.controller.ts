@@ -46,7 +46,9 @@ export class QuotesController {
       data.attachmentUrl = f.secure_url || f.path;
     }
 
-    return this.quotesService.create(data);
+    // A request written by a signed-in dispatcher is an internal record; the
+    // visitor confirmation e-mail belongs to the public form only.
+    return this.quotesService.create(data, { notifyClient: !req?.user });
   }
 
   @UseGuards(JwtAuthGuard)
