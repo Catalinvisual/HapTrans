@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../lib/api';
 import { preferredPostalCode } from '../lib/address';
@@ -50,23 +50,49 @@ export default function AddressAutocomplete({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  // Latest text in the field, readable from async callbacks without a stale
+  // closure. Every request gets a sequence number so a slow answer can tell
+  // whether it is still the one the field is waiting for.
+  const queryRef = useRef(value);
+  const requestSeq = useRef(0);
   // The list is rendered in a portal with fixed coordinates: modals scroll
   // their content, and an absolutely positioned list would be clipped there.
   const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
 
   useEffect(() => {
     setQuery(value || '');
+    queryRef.current = value || '';
   }, [value]);
+
+  /**
+   * Closing the list also cancels the pending debounce and invalidates any
+   * in-flight search. Without this, the request fired by the last keystroke
+   * lands after the user picked an address or moved to another field and
+   * reopens the list on its own.
+   */
+  const closeList = useCallback(() => {
+    if (debounceTimer.current) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+    requestSeq.current += 1;
+    setIsOpen(false);
+    setSuggestions([]);
+    setActiveIndex(-1);
+  }, []);
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
+        closeList();
       }
     };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, []);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    };
+  }, [closeList]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -91,31 +117,52 @@ export default function AddressAutocomplete({
       setIsOpen(false);
       return;
     }
+    const seq = ++requestSeq.current;
     setLoading(true);
     try {
       const res = await api.get(`/routing/autocomplete?q=${encodeURIComponent(text)}`);
-      setSuggestions(res.data || []);
-      setIsOpen((res.data || []).length > 0);
+      // An answer that is no longer for this request, this text or a focused
+      // field is dropped instead of opening the list by itself.
+      if (seq !== requestSeq.current) return;
+      if (queryRef.current.trim() !== text.trim()) return;
+      if (document.activeElement !== inputRef.current) return;
+      const list = Array.isArray(res.data) ? res.data : [];
+      setSuggestions(list);
+      setIsOpen(list.length > 0);
       setActiveIndex(-1);
     } catch {
-      setSuggestions([]);
+      if (seq === requestSeq.current) setSuggestions([]);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
     setQuery(val);
+    queryRef.current = val;
     onChange(val);
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => fetchSuggestions(val), 380);
+    debounceTimer.current = setTimeout(() => {
+      debounceTimer.current = null;
+      fetchSuggestions(val);
+    }, 380);
   };
 
   const handleSelect = async (label: string) => {
+    // Cancel the pending search and any answer already on its way before the
+    // chosen label replaces the typed text.
+    if (debounceTimer.current) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+    requestSeq.current += 1;
     setQuery(label);
+    queryRef.current = label;
     onChange(label);
     setIsOpen(false);
+    setSuggestions([]);
+    setActiveIndex(-1);
     setLoading(true);
     try {
       const res = await api.get(`/routing/geocode?address=${encodeURIComponent(label)}`);
