@@ -32,8 +32,12 @@ export class WebsiteCmsService {
 
   async findPublic() {
     const all = await this.findAll();
-    for (const key of WebsiteCmsService.INTERNAL_KEYS) {
-      delete all[key];
+    for (const key of Object.keys(all)) {
+      // Company settings are stored per company (`company_settings_<id>`) and
+      // carry bank and VAT details; only the marketing keys are public.
+      if (WebsiteCmsService.INTERNAL_KEYS.has(key) || key.startsWith('company_settings')) {
+        delete all[key];
+      }
     }
     return all;
   }

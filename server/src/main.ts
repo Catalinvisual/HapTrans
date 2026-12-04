@@ -576,16 +576,30 @@ async function bootstrap() {
   app.use(cookieParser());
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  // The public marketing site is a separate deployment and reads its content
+  // (TMS counters, served countries, tariffs) from this API from the browser.
+  // Its origin was missing here, so the browser dropped every one of those
+  // reads and the homepage showed empty counters and a bare map.
+  const publicWebsiteUrl = (process.env.PUBLIC_WEBSITE_URL || 'https://exemplary-balance-production-c473.up.railway.app')
+    .trim()
+    .replace(/\/+$/, '');
   const defaultCorsOrigins: (string | RegExp)[] = [
     'http://localhost:5173',
     'http://localhost:3000',
     /^http:\/\/localhost(:\d+)?$/,
     /^http:\/\/127\.0\.0\.1(:\d+)?$/,
+    // Any HapCargo host, so moving the site to a custom domain or a new
+    // Railway URL does not silently empty the public pages again.
+    /^https:\/\/([a-z0-9-]+\.)*hapcargo\.[a-z]{2,}$/i,
+    publicWebsiteUrl,
     'https://hapcargo.ro',
     'https://www.hapcargo.ro',
     'https://haptrans-production.up.railway.app',
     'https://joyful-exploration-production.up.railway.app',
   ];
+  if (!/railway\.app$/i.test(publicWebsiteUrl)) {
+    defaultCorsOrigins.push(publicWebsiteUrl.replace('://', '://www.'));
+  }
 
   const configuredCorsOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
     .split(',')
