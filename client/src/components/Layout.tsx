@@ -61,7 +61,7 @@ const PAGE_TITLES: Record<string, Record<string, string>> = {
   '/telematics/simulator': { ro: 'Simulator Telematică', en: 'Telematics Simulator', nl: 'Telematicasimulator', de: 'Telematik-Simulator', fr: 'Simulateur Télématique', es: 'Simulador Telemático', pl: 'Symulator Telematyki' },
   '/chat': { ro: 'Chat Dispecerat', en: 'Dispatch Chat', nl: 'Dispatch Chat', de: 'Disponenten-Chat', fr: 'Chat de répartition', es: 'Chat de despacho', pl: 'Czat dyspozytorski' },
   '/website-cms': { ro: 'Conținut Website', en: 'Website Content', nl: 'Website Content', de: 'Website-Inhalt', fr: 'Contenu du site', es: 'Contenido del sitio', pl: 'Treść strony' },
-  '/website-quotes': { ro: 'Cereri Ofertă', en: 'Quotes', nl: 'Offertes', de: 'Angebote', fr: 'Devis', es: 'Presupuestos', pl: 'Wyceny' },
+  '/website-quotes': { ro: 'Oferte', en: 'Quotes', nl: 'Offertes', de: 'Angebote', fr: 'Offres', es: 'Presupuestos', pl: 'Oferty' },
 };
 
 // Shared AudioContext to safely handle sound notifications only after user interaction

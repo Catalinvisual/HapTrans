@@ -580,7 +580,8 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   table.page > thead { display: table-header-group; }
   table.page > tfoot { display: table-footer-group; }
   table.page > tbody > tr > td { vertical-align: top; padding: 0 14mm; }
-  .doc-header { padding: 7mm 14mm 4mm; border-bottom: 2px solid #ff5a00; }
+  .brandbar { height: 3mm; background: linear-gradient(90deg, #ff5a00 0%, #ff7a1a 42%, #172033 100%); }
+  .doc-header { padding: 6mm 14mm 4mm; border-bottom: 1px solid #eaecf0; }
   .header-grid { display: flex; gap: 10mm; align-items: flex-start; }
   .header-grid .col-left { width: 34mm; flex: 0 0 34mm; }
   .header-grid .col-mid { flex: 1 1 auto; font-size: 8.5pt; color: #475467; }
@@ -594,14 +595,19 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   .meta-row { display: flex; justify-content: space-between; gap: 2mm; padding: .5mm 0; }
   .meta-row span { color: #667085; white-space: nowrap; }
   .meta-row b { font-weight: 600; text-align: right; white-space: nowrap; }
-  .doc-title { margin: 4mm 0 1mm; font-size: 19pt; font-weight: 800; letter-spacing: .02em; color: #172033; }
-  .doc-subtitle { color: #667085; font-size: 8.5pt; margin-bottom: 3mm; }
+  .doc-title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 4mm; margin: 4mm 0 1mm; }
+  .doc-title { margin: 0; font-size: 21pt; font-weight: 800; letter-spacing: -.01em; color: #172033; }
+  .doc-badge {
+    border-radius: 2mm; background: #fff4ed; border: 1px solid #ffd9c2; color: #c2410c;
+    padding: 1mm 2.4mm; font-size: 8.5pt; font-weight: 700; white-space: nowrap;
+  }
+  .doc-subtitle { color: #667085; font-size: 8.5pt; margin-bottom: 3.5mm; }
   h3 {
     font-size: 8.5pt; text-transform: uppercase; letter-spacing: .12em; color: #ff5a00;
     margin: 3.5mm 0 1.2mm; padding-bottom: .8mm; border-bottom: 1px solid #eaecf0;
   }
   h4 { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .08em; color: #475467; margin: 0 0 1.5mm; }
-  .card { border: 1px solid #eaecf0; border-radius: 2mm; padding: 2mm 3mm; }
+  .card { border: 1px solid #eaecf0; border-radius: 2mm; padding: 2mm 3mm; background: #fbfcfd; }
   .two-col { display: flex; gap: 4mm; }
   .two-col > * { flex: 1 1 0; min-width: 0; }
   .kv { width: 100%; border-collapse: collapse; }
@@ -613,25 +619,31 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   .muted { color: #667085; }
   table.items { width: 100%; border-collapse: collapse; margin-top: 2mm; }
   table.items thead th {
-    background: #172033; color: #fff; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .06em;
-    text-align: left; padding: 2.2mm 3mm;
+    background: linear-gradient(90deg, #172033 0%, #24324d 100%); color: #fff; font-size: 8.5pt;
+    text-transform: uppercase; letter-spacing: .06em; text-align: left; padding: 2.2mm 3mm;
   }
+  table.items thead th:first-child { border-top-left-radius: 2mm; border-bottom-left-radius: 2mm; }
+  table.items thead th:last-child { border-top-right-radius: 2mm; border-bottom-right-radius: 2mm; }
   table.items tbody td { padding: 1.4mm 3mm; border-bottom: 1px solid #eaecf0; }
-  table.items tbody tr:nth-child(even) td { background: #fafbfc; }
+  table.items tbody tr:nth-child(even) td { background: #f8fafc; }
   .right { text-align: right; white-space: nowrap; }
   table.totals { width: 82mm; margin-left: auto; border-collapse: collapse; margin-top: 3mm; }
   table.totals td { padding: 1.4mm 0; white-space: nowrap; }
   table.totals td.label { padding-right: 4mm; }
   table.totals td.label { color: #475467; }
-  table.totals tr.grand td { border-top: 1.5px solid #172033; font-size: 12pt; font-weight: 800; color: #172033; padding-top: 2.2mm; }
+  table.totals tr.grand td { background: #172033; color: #ffffff; font-size: 12pt; font-weight: 800; padding: 2mm 3mm; }
+  table.totals tr.grand td.label { color: #ffd0b0; }
+  table.totals tr.grand td:first-child { border-top-left-radius: 2mm; border-bottom-left-radius: 2mm; }
+  table.totals tr.grand td:last-child { border-top-right-radius: 2mm; border-bottom-right-radius: 2mm; }
   .vat-note { font-size: 8pt; color: #667085; margin-top: 1.5mm; }
   ul.terms { margin: 2mm 0 0; padding-left: 4.5mm; }
   ul.terms li { margin-bottom: 1.4mm; }
-  .doc-footer { padding: 3mm 14mm 6mm; border-top: 1px solid #eaecf0; margin-top: 4mm; font-size: 7.5pt; color: #667085; }
+  .doc-footer { padding: 3mm 14mm 6mm; border-top: 2px solid #ff5a00; margin-top: 4mm; font-size: 7.5pt; color: #667085; }
   .doc-footer .thanks { font-weight: 700; color: #172033; font-size: 9pt; margin-bottom: 1mm; }
   tr, td, th { page-break-inside: avoid; }
   .section { page-break-inside: avoid; }
 </style></head><body>
+<div class="brandbar"></div>
 <table class="page">
   <thead><tr><td>
     <div class="doc-header">
@@ -652,8 +664,11 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
     </div>
   </td></tr></tfoot>
   <tbody><tr><td>
-    <div class="doc-title">${DOC.title}</div>
-    <div class="doc-subtitle">${escapeHtml(s.quoteNumber)} · ${DOC.version} v${escapeHtml(s.version)}${s.terms?.validUntil ? ` · ${DOC.validUntil} ${escapeHtml(formatDate(s.terms.validUntil))}` : ''}</div>
+    <div class="doc-title-row">
+      <div class="doc-title">${DOC.title}</div>
+      <div class="doc-badge">${escapeHtml(s.quoteNumber)} · v${escapeHtml(s.version)}</div>
+    </div>
+    <div class="doc-subtitle">${DOC.version} v${escapeHtml(s.version)}${s.terms?.validUntil ? ` · ${DOC.validUntil} ${escapeHtml(formatDate(s.terms.validUntil))}` : ''}</div>
 
     <div class="section">
       <h3>${DOC.customer}</h3>

@@ -3,27 +3,34 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import DateField from '../components/dashboard/DateField';
 import { useTranslation } from 'react-i18next';
-import { getCompanySettings } from "../store/settingsStore";
+import { getCompanySettings } from '../store/settingsStore';
+import { useQuotesPageT } from '../lib/quoteRequestI18n';
+import { MessageSquare, Plus, Send } from 'lucide-react';
+
+/**
+ * Replies sent to the customer from the quote detail. Kept as its own component
+ * because the same thread is shown to the dispatcher and stored with the quote.
+ */
 export const QuoteReplyForm = ({
   quoteId,
   replies,
   tLocal,
-  onReplyAdded
+  onReplyAdded,
 }: any) => {
+  const qp = useQuotesPageT();
   const [showForm, setShowForm] = useState(false);
-  const {
-    i18n,
-    t
-  } = useTranslation();
+  const { i18n, t } = useTranslation();
   const lang = (i18n.language || 'en').slice(0, 2);
+  const tr = (key: string) => qp(key, typeof tLocal === 'function' ? tLocal(key) : undefined);
   const [formData, setFormData] = useState({
     price: '',
     pickupDate: '',
     deliveryDate: '',
     validUntil: '',
-    message: ''
+    message: '',
   });
   const [sending, setSending] = useState(false);
+
   const isPastDate = (val: string) => {
     if (!val) return false;
     const today = new Date();
@@ -32,6 +39,7 @@ export const QuoteReplyForm = ({
     selected.setHours(0, 0, 0, 0);
     return selected < today;
   };
+
   const getErrorMessage = () => {
     const lg = i18n?.language || 'en';
     if (lg === 'ro') return 'Data nu poate fi în trecut.';
@@ -42,6 +50,7 @@ export const QuoteReplyForm = ({
     if (lg === 'pl') return 'Data nie może być w przeszłości.';
     return 'Date cannot be in the past.';
   };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPastDate(formData.validUntil) || isPastDate(formData.pickupDate) || isPastDate(formData.deliveryDate)) {
@@ -52,17 +61,11 @@ export const QuoteReplyForm = ({
     try {
       const res = await api.post(`/quotes/${quoteId}/reply`, {
         ...formData,
-        company: getCompanySettings()
+        company: getCompanySettings(),
       });
-      toast.success(tLocal('reply_sent_success'));
+      toast.success(tr('reply_sent'));
       if (onReplyAdded) onReplyAdded(res.data);
-      setFormData({
-        price: '',
-        pickupDate: '',
-        deliveryDate: '',
-        validUntil: '',
-        message: ''
-      });
+      setFormData({ price: '', pickupDate: '', deliveryDate: '', validUntil: '', message: '' });
       setShowForm(false);
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Error sending reply');
@@ -70,91 +73,112 @@ export const QuoteReplyForm = ({
       setSending(false);
     }
   };
-  return <div className="mt-6 border-t border-border pt-6" onClick={e => e.stopPropagation()}>
-      <div className="flex items-center justify-between mb-4">
-        <h4 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">{tLocal('reply_history')}</h4>
-        {!showForm && <button onClick={() => setShowForm(true)} className="px-4 py-2 bg-primary text-white text-sm font-medium rounded-lg hover:bg-orange-600 transition-colors">
-            {tLocal('reply')}
-          </button>}
+
+  return (
+    <div className="pt-3" onClick={(e) => e.stopPropagation()}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h4 className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-text-secondary">
+          <MessageSquare className="h-3.5 w-3.5 text-primary" /> {tr('reply_history')}
+        </h4>
+        {!showForm && (
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[11px] font-bold"
+          >
+            <Plus className="h-3.5 w-3.5" /> {tr('reply')}
+          </button>
+        )}
       </div>
 
-      {replies && replies.length > 0 && <div className="space-y-4 mb-6">
-          {replies.map((r: any) => <div key={r.id} className="p-4 bg-orange-50 border border-orange-100 rounded-lg">
-              <div className="flex justify-between text-xs text-text-secondary mb-2">
+      {replies && replies.length > 0 && (
+        <div className="mb-3 space-y-2">
+          {replies.map((r: any) => (
+            <div key={r.id} className="rounded-lg border border-border bg-surface/40 p-2.5">
+              <div className="mb-1 flex items-center justify-between text-[10px] text-text-muted">
                 <span>{new Date(r.sentAt).toLocaleString('en-GB')}</span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-3">
-                {r.price && <div><span className="text-text-secondary">{tLocal('price_eur')}:</span> <strong>{r.price}</strong></div>}
-                {r.pickupDate && <div><span className="text-text-secondary">{t("jsx_pickup")}</span> <strong>{r.pickupDate}</strong></div>}
-                {r.deliveryDate && <div><span className="text-text-secondary">{t("jsx_delivery")}</span> <strong>{r.deliveryDate}</strong></div>}
-                {r.validUntil && <div><span className="text-text-secondary">{tLocal('valid_until')}:</span> <strong>{r.validUntil}</strong></div>}
+              <div className="mb-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                {r.price && <div><span className="text-text-secondary">{tr('price_eur')}:</span> <strong>{r.price}</strong></div>}
+                {r.pickupDate && <div><span className="text-text-secondary">{t('jsx_pickup')}</span> <strong>{r.pickupDate}</strong></div>}
+                {r.deliveryDate && <div><span className="text-text-secondary">{t('jsx_delivery')}</span> <strong>{r.deliveryDate}</strong></div>}
+                {r.validUntil && <div><span className="text-text-secondary">{tr('valid_until')}:</span> <strong>{r.validUntil}</strong></div>}
               </div>
-              {r.message && <p className="text-sm text-text whitespace-pre-wrap">{r.message}</p>}
-            </div>)}
-        </div>}
-
-      {showForm && <form onSubmit={handleSubmit} className="bg-card p-4 rounded-lg border border-border">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-            <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">{tLocal('price_eur')}</label>
-              <input type="number" className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:ring-primary focus:border-primary" value={formData.price} onChange={e => setFormData({
-            ...formData,
-            price: e.target.value
-          })} placeholder="e.g. 1200" />
+              {r.message && <p className="whitespace-pre-wrap text-[12px] text-text">{r.message}</p>}
             </div>
+          ))}
+        </div>
+      )}
+
+      {showForm && (
+        <form onSubmit={handleSubmit} className="rounded-lg border border-border bg-surface/40 p-3">
+          <div className="mb-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-text-secondary">{tr('price_eur')}</span>
+              <input
+                type="number"
+                className="input h-9 w-full text-sm"
+                value={formData.price}
+                onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                placeholder="1200"
+              />
+            </label>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">{tLocal('valid_until')}</label>
               <DateField
                 value={formData.validUntil}
                 onChange={(v) => setFormData({ ...formData, validUntil: v })}
                 lang={lang}
                 allowPast={false}
                 invalid={isPastDate(formData.validUntil)}
-                placeholder="dd/mm/yyyy"
-                title={tLocal('valid_until')}
+                label={tr('valid_until')}
+                title={tr('valid_until')}
               />
-              {isPastDate(formData.validUntil) && <span className="text-xs text-red-600 font-semibold mt-1 block">⚠️ {getErrorMessage()}</span>}
+              {isPastDate(formData.validUntil) && <span className="mt-1 block text-[10px] font-semibold text-red-600">⚠️ {getErrorMessage()}</span>}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">{t("jsx_pickupDate")}</label>
               <DateField
                 value={formData.pickupDate}
                 onChange={(v) => setFormData({ ...formData, pickupDate: v })}
                 lang={lang}
                 allowPast={false}
                 invalid={isPastDate(formData.pickupDate)}
-                placeholder="dd/mm/yyyy"
-                title={t("jsx_pickupDate")}
+                label={t('jsx_pickupDate')}
+                title={t('jsx_pickupDate')}
               />
-              {isPastDate(formData.pickupDate) && <span className="text-xs text-red-600 font-semibold mt-1 block">⚠️ {getErrorMessage()}</span>}
+              {isPastDate(formData.pickupDate) && <span className="mt-1 block text-[10px] font-semibold text-red-600">⚠️ {getErrorMessage()}</span>}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">{t("jsx_deliveryDate")}</label>
               <DateField
                 value={formData.deliveryDate}
                 onChange={(v) => setFormData({ ...formData, deliveryDate: v })}
                 lang={lang}
                 allowPast={false}
                 invalid={isPastDate(formData.deliveryDate)}
-                placeholder="dd/mm/yyyy"
-                title={t("jsx_deliveryDate")}
+                label={t('jsx_deliveryDate')}
+                title={t('jsx_deliveryDate')}
               />
-              {isPastDate(formData.deliveryDate) && <span className="text-xs text-red-600 font-semibold mt-1 block">⚠️ {getErrorMessage()}</span>}
+              {isPastDate(formData.deliveryDate) && <span className="mt-1 block text-[10px] font-semibold text-red-600">⚠️ {getErrorMessage()}</span>}
             </div>
           </div>
-          <div className="mb-4">
-            <label className="block text-xs font-semibold text-text-secondary mb-1">{tLocal('reply_message')}</label>
-            <textarea className="w-full px-3 py-2 border border-border rounded-lg text-sm focus:ring-primary focus:border-primary min-h-[100px]" value={formData.message} onChange={e => setFormData({
-          ...formData,
-          message: e.target.value
-        })} required placeholder="Write your offer/message here..."></textarea>
-          </div>
-          <div className="flex justify-end gap-3">
-            <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 text-text-secondary hover:bg-surface rounded-lg text-sm font-medium">{t("jsx_cancel")}</button>
-            <button type="submit" disabled={sending} className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-orange-600 disabled:opacity-50">
-              {sending ? 'Sending...' : tLocal('send_reply')}
+          <label className="mb-2 block">
+            <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-text-secondary">{tr('reply_message')}</span>
+            <textarea
+              className="input min-h-[80px] w-full resize-none text-sm"
+              value={formData.message}
+              onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+              required
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowForm(false)} className="btn-secondary h-8 px-2.5 text-[11px] font-bold">
+              {t('jsx_cancel')}
+            </button>
+            <button type="submit" disabled={sending} className="btn-primary inline-flex h-8 items-center gap-1.5 px-2.5 text-[11px] font-bold disabled:opacity-50">
+              <Send className="h-3.5 w-3.5" /> {tr('send_reply')}
             </button>
           </div>
-        </form>}
-    </div>;
+        </form>
+      )}
+    </div>
+  );
 };

@@ -8,15 +8,15 @@ const LANGS = ['ro', 'en', 'nl', 'de', 'fr', 'es', 'pl'] as const;
 type CompactRow = [string, string, string, string, string, string, string];
 
 export const QUOTE_REQUEST: Record<string, CompactRow> = {
-  new_quote: ['Cerere ofertă nouă', 'New quote request', 'Nieuwe offerteaanvraag', 'Neue Angebotsanfrage', 'Nouvelle demande d’offre', 'Nueva solicitud de oferta', 'Nowe zapytanie ofertowe'],
+  new_quote: ['Ofertă nouă', 'New offer', 'Nieuwe offerte', 'Neues Angebot', 'Nouvelle offre', 'Nueva oferta', 'Nowa oferta'],
   new_quote_hint: [
-    'Creează o cerere internă pentru un client care întreabă la telefon sau pe e-mail.',
-    'Create an internal request for a client asking by phone or e-mail.',
-    'Maak een interne aanvraag voor een klant die telefonisch of per e-mail vraagt.',
-    'Erstellt eine interne Anfrage für einen Kunden, der telefonisch oder per E-Mail anfragt.',
-    'Créez une demande interne pour un client qui demande par téléphone ou e-mail.',
-    'Crea una solicitud interna para un cliente que pregunta por teléfono o correo.',
-    'Utwórz wewnętrzne zapytanie dla klienta pytającego telefonicznie lub e-mailem.',
+    'Pregătește o ofertă pentru un client care întreabă la telefon sau pe e-mail.',
+    'Prepare an offer for a client asking by phone or e-mail.',
+    'Bereid een offerte voor voor een klant die telefonisch of per e-mail vraagt.',
+    'Bereite ein Angebot für einen Kunden vor, der telefonisch oder per E-Mail anfragt.',
+    'Préparez une offre pour un client qui demande par téléphone ou e-mail.',
+    'Prepara una oferta para un cliente que pregunta por teléfono o correo.',
+    'Przygotuj ofertę dla klienta pytającego telefonicznie lub e-mailem.',
   ],
   client_section: ['Client', 'Client', 'Klant', 'Kunde', 'Client', 'Cliente', 'Klient'],
   company: ['Companie', 'Company', 'Bedrijf', 'Firma', 'Société', 'Empresa', 'Firma'],
@@ -45,18 +45,18 @@ export const QUOTE_REQUEST: Record<string, CompactRow> = {
     'dejar vacío para calcularlo al guardar',
     'pozostaw puste, aby obliczyć przy zapisie',
   ],
-  create: ['Creează cererea', 'Create request', 'Aanvraag aanmaken', 'Anfrage erstellen', 'Créer la demande', 'Crear solicitud', 'Utwórz zapytanie'],
+  create: ['Creează oferta', 'Create offer', 'Offerte aanmaken', 'Angebot erstellen', 'Créer l’offre', 'Crear oferta', 'Utwórz ofertę'],
   creating: ['Se creează…', 'Creating…', 'Aanmaken…', 'Wird erstellt…', 'Création…', 'Creando…', 'Tworzenie…'],
   cancel: ['Anulează', 'Cancel', 'Annuleren', 'Abbrechen', 'Annuler', 'Cancelar', 'Anuluj'],
   close: ['Închide', 'Close', 'Sluiten', 'Schließen', 'Fermer', 'Cerrar', 'Zamknij'],
   err_required: [
-    'Completați compania, telefonul, e-mailul și ambele adrese.',
-    'Fill in the company, phone, e-mail and both addresses.',
-    'Vul bedrijf, telefoon, e-mail en beide adressen in.',
-    'Firma, Telefon, E-Mail und beide Adressen ausfüllen.',
-    'Remplissez la société, le téléphone, l’e-mail et les deux adresses.',
-    'Complete la empresa, el teléfono, el correo y ambas direcciones.',
-    'Wypełnij firmę, telefon, e-mail i oba adresy.',
+    'Completează adresa de încărcare și pe cea de descărcare.',
+    'Fill in the loading and the unloading address.',
+    'Vul het laad- en het losadres in.',
+    'Lade- und Entladeadresse ausfüllen.',
+    'Remplissez l’adresse de chargement et de déchargement.',
+    'Completa la dirección de carga y la de descarga.',
+    'Wypełnij adres załadunku i rozładunku.',
   ],
   err_email: [
     'Adresa de e-mail nu este validă.',
@@ -77,14 +77,93 @@ export const QUOTE_REQUEST: Record<string, CompactRow> = {
     'Nie udało się utworzyć zapytania. Spróbuj ponownie.',
   ],
   created: [
-    'Cerere de ofertă creată.',
-    'Quote request created.',
-    'Offerteaanvraag aangemaakt.',
-    'Angebotsanfrage erstellt.',
-    'Demande d’offre créée.',
-    'Solicitud de oferta creada.',
-    'Zapytanie ofertowe utworzone.',
+    'Oferta a fost creată.',
+    'Offer created.',
+    'Offerte aangemaakt.',
+    'Angebot erstellt.',
+    'Offre créée.',
+    'Oferta creada.',
+    'Oferta utworzona.',
   ],
+};
+
+/**
+ * The Quotes module (list + detail). Same compact shape, one row per key, so
+ * every language always has the same labels.
+ */
+export const QUOTES_PAGE: Record<string, CompactRow> = {
+  page_title: ['Oferte', 'Quotes', 'Offertes', 'Angebote', 'Offres', 'Ofertas', 'Oferty'],
+  page_subtitle: ['Cereri de ofertă și oferte pregătite pentru clienți.', 'Quote requests and offers prepared for customers.', 'Offerteaanvragen en offertes voor klanten.', 'Angebotsanfragen und für Kunden vorbereitete Angebote.', 'Demandes d’offre et offres préparées pour les clients.', 'Solicitudes de oferta y ofertas preparadas para clientes.', 'Zapytania ofertowe i oferty przygotowane dla klientów.'],
+  search_placeholder: ['Caută client sau rută', 'Search client or route', 'Zoek klant of route', 'Kunde oder Route suchen', 'Rechercher client ou trajet', 'Buscar cliente o ruta', 'Szukaj klienta lub trasy'],
+  all_statuses: ['Toate', 'All', 'Alle', 'Alle', 'Toutes', 'Todas', 'Wszystkie'],
+  st_new: ['Nouă', 'New', 'Nieuw', 'Neu', 'Nouvelle', 'Nueva', 'Nowa'],
+  st_reviewing: ['În analiză', 'Reviewing', 'Beoordelen', 'In Prüfung', 'En révision', 'En revisión', 'W analizie'],
+  st_contacted: ['Contactat', 'Contacted', 'Gecontacteerd', 'Kontaktiert', 'Contacté', 'Contactado', 'Skontaktowany'],
+  st_quoted: ['Ofertată', 'Quoted', 'Geoffreerd', 'Angeboten', 'Offre envoyée', 'Ofertada', 'Zaoferowano'],
+  st_accepted: ['Acceptată', 'Accepted', 'Geaccepteerd', 'Angenommen', 'Acceptée', 'Aceptada', 'Zaakceptowana'],
+  st_rejected: ['Respinsă', 'Rejected', 'Geweigerd', 'Abgelehnt', 'Refusée', 'Rechazada', 'Odrzucona'],
+  no_client: ['Client nespecificat', 'Client not specified', 'Klant niet opgegeven', 'Kunde nicht angegeben', 'Client non précisé', 'Cliente sin especificar', 'Nie podano klienta'],
+  clear: ['Șterge filtrele', 'Clear filters', 'Filters wissen', 'Filter löschen', 'Effacer les filtres', 'Borrar filtros', 'Wyczyść filtry'],
+  empty_list: ['Nicio ofertă pentru filtrele alese.', 'No quotes for these filters.', 'Geen offertes voor deze filters.', 'Keine Angebote für diese Filter.', 'Aucun devis pour ces filtres.', 'Ninguna oferta con estos filtros.', 'Brak ofert dla tych filtrów.'],
+  empty_hint: ['Creează o ofertă nouă sau schimbă filtrele.', 'Create a new offer or change the filters.', 'Maak een nieuwe offerte of wijzig de filters.', 'Neues Angebot erstellen oder Filter ändern.', 'Créez une offre ou changez les filtres.', 'Crea una oferta o cambia los filtros.', 'Utwórz ofertę lub zmień filtry.'],
+  select_quote: ['Selectează o ofertă', 'Select a quote', 'Selecteer een offerte', 'Angebot auswählen', 'Sélectionnez une offre', 'Selecciona una oferta', 'Wybierz ofertę'],
+  select_quote_hint: ['Detaliile, prețul și PDF-ul apar aici.', 'Details, price and PDF appear here.', 'Details, prijs en pdf verschijnen hier.', 'Details, Preis und PDF erscheinen hier.', 'Les détails, le prix et le PDF apparaissent ici.', 'Aquí aparecen los detalles, el precio y el PDF.', 'Tutaj pojawią się szczegóły, cena i PDF.'],
+  back: ['Toate ofertele', 'All quotes', 'Alle offertes', 'Alle Angebote', 'Toutes les offres', 'Todas las ofertas', 'Wszystkie oferty'],
+  received: ['Primită', 'Received', 'Ontvangen', 'Erhalten', 'Reçue', 'Recibida', 'Otrzymano'],
+  change_status: ['Schimbă statusul', 'Change status', 'Status wijzigen', 'Status ändern', 'Changer le statut', 'Cambiar estado', 'Zmień status'],
+  convert_order: ['Creează comandă', 'Create order', 'Order aanmaken', 'Auftrag erstellen', 'Créer une commande', 'Crear pedido', 'Utwórz zamówienie'],
+  route: ['Rută', 'Route', 'Route', 'Route', 'Itinéraire', 'Ruta', 'Trasa'],
+  pickup: ['Încărcare', 'Pickup', 'Laden', 'Verladung', 'Chargement', 'Carga', 'Załadunek'],
+  delivery: ['Livrare', 'Delivery', 'Lossen', 'Entladung', 'Livraison', 'Descarga', 'Rozładunek'],
+  distance: ['Distanță', 'Distance', 'Afstand', 'Entfernung', 'Distance', 'Distancia', 'Dystans'],
+  cargo: ['Marfă', 'Cargo', 'Lading', 'Ladung', 'Marchandise', 'Mercancía', 'Ładunek'],
+  truck_type: ['Camion', 'Truck', 'Vrachtwagen', 'Lkw', 'Camion', 'Camión', 'Ciężarówka'],
+  temperature: ['Temperatură', 'Temperature', 'Temperatuur', 'Temperatur', 'Température', 'Temperatura', 'Temperatura'],
+  client: ['Client', 'Client', 'Klant', 'Kunde', 'Client', 'Cliente', 'Klient'],
+  preference: ['Preferință', 'Preference', 'Voorkeur', 'Präferenz', 'Préférence', 'Preferencia', 'Preferencja'],
+  notes: ['Observații', 'Notes', 'Opmerkingen', 'Notizen', 'Remarques', 'Observaciones', 'Uwagi'],
+  attachment: ['Atașament', 'Attachment', 'Bijlage', 'Anhang', 'Pièce jointe', 'Adjunto', 'Załącznik'],
+  open_file: ['Deschide', 'Open', 'Openen', 'Öffnen', 'Ouvrir', 'Abrir', 'Otwórz'],
+  download_file: ['Descarcă', 'Download', 'Downloaden', 'Herunterladen', 'Télécharger', 'Descargar', 'Pobierz'],
+  price: ['Preț', 'Price', 'Prijs', 'Preis', 'Prix', 'Precio', 'Cena'],
+  price_missing: ['Neprețuit încă', 'Not priced yet', 'Nog geen prijs', 'Noch kein Preis', 'Pas encore chiffré', 'Sin precio aún', 'Jeszcze nie wyceniono'],
+  price_missing_hint: ['Calculează prețul din motorul de tarifare.', 'Calculate the price from the pricing engine.', 'Bereken de prijs met de prijsmotor.', 'Preis über die Preis-Engine berechnen.', 'Calculez le prix avec le moteur de tarification.', 'Calcula el precio con el motor de tarifas.', 'Oblicz cenę w silniku wyceny.'],
+  offer_doc: ['Document ofertă (PDF)', 'Offer document (PDF)', 'Offertedocument (pdf)', 'Angebotsdokument (PDF)', 'Document de l’offre (PDF)', 'Documento de la oferta (PDF)', 'Dokument oferty (PDF)'],
+  offer_doc_ready: ['Ultima versiune e gata de trimis clientului.', 'The latest version is ready to send to the customer.', 'De nieuwste versie is klaar om naar de klant te sturen.', 'Die neueste Version ist bereit für den Kunden.', 'La dernière version est prête à être envoyée au client.', 'La última versión está lista para enviar al cliente.', 'Najnowsza wersja jest gotowa do wysłania klientowi.'],
+  offer_doc_hint: ['Calculează prețul și creează o versiune; PDF-ul se generează din versiunea înghețată.', 'Calculate the price and create a version; the PDF is generated from the frozen version.', 'Bereken de prijs en maak een versie; de pdf komt uit de bevroren versie.', 'Preis berechnen und Version erstellen; das PDF stammt aus der eingefrorenen Version.', 'Calculez le prix et créez une version ; le PDF vient de la version figée.', 'Calcula el precio y crea una versión; el PDF se genera de la versión congelada.', 'Oblicz cenę i utwórz wersję; PDF powstaje z zamrożonej wersji.'],
+  pdf_download: ['Descarcă PDF', 'Download PDF', 'Pdf downloaden', 'PDF herunterladen', 'Télécharger le PDF', 'Descargar PDF', 'Pobierz PDF'],
+  pdf_preview: ['Previzualizează', 'Preview', 'Voorbeeld', 'Vorschau', 'Aperçu', 'Vista previa', 'Podgląd'],
+  pdf_need_version: ['Creează o versiune mai jos pentru a genera PDF-ul.', 'Create a version below to generate the PDF.', 'Maak hieronder een versie om de pdf te genereren.', 'Erstellen Sie unten eine Version, um das PDF zu erzeugen.', 'Créez une version ci-dessous pour générer le PDF.', 'Crea una versión abajo para generar el PDF.', 'Utwórz wersję poniżej, aby wygenerować PDF.'],
+  latest: ['Ultima versiune', 'Latest version', 'Nieuwste versie', 'Neueste Version', 'Dernière version', 'Última versión', 'Najnowsza wersja'],
+  urgent: ['Urgent', 'Urgent', 'Spoed', 'Express', 'Urgent', 'Urgente', 'Pilne'],
+  svc_adr: ['ADR', 'ADR', 'ADR', 'ADR', 'ADR', 'ADR', 'ADR'],
+  svc_frigo: ['Frigo', 'Fridge', 'Koeling', 'Kühlung', 'Frigo', 'Frigorífico', 'Chłodnia'],
+  svc_lift: ['Lift', 'Tail lift', 'Laadklep', 'Hebebühne', 'Hayon', 'Portón', 'Windy'],
+  svc_night: ['Noapte', 'Night', 'Nacht', 'Nacht', 'Nuit', 'Noche', 'Noc'],
+  svc_weekend: ['Weekend', 'Weekend', 'Weekend', 'Wochenende', 'Week-end', 'Fin de semana', 'Weekend'],
+  svc_holiday: ['Sărbătoare', 'Holiday', 'Feestdag', 'Feiertag', 'Jour férié', 'Festivo', 'Święto'],
+  count: ['oferte', 'quotes', 'offertes', 'Angebote', 'offres', 'ofertas', 'ofert'],
+  loading: ['Se încarcă ofertele…', 'Loading quotes…', 'Offertes laden…', 'Angebote werden geladen…', 'Chargement des offres…', 'Cargando ofertas…', 'Ładowanie ofert…'],
+  no_results: ['Niciun rezultat.', 'No results.', 'Geen resultaten.', 'Keine Ergebnisse.', 'Aucun résultat.', 'Sin resultados.', 'Brak wyników.'],
+  reply_history: ['Răspunsuri trimise', 'Replies sent', 'Verzonden antwoorden', 'Gesendete Antworten', 'Réponses envoyées', 'Respuestas enviadas', 'Wysłane odpowiedzi'],
+  reply: ['Răspunde', 'Reply', 'Beantwoorden', 'Antworten', 'Répondre', 'Responder', 'Odpowiedz'],
+  price_eur: ['Preț (€)', 'Price (€)', 'Prijs (€)', 'Preis (€)', 'Prix (€)', 'Precio (€)', 'Cena (€)'],
+  valid_until: ['Valabil până la', 'Valid until', 'Geldig tot', 'Gültig bis', 'Valable jusqu’au', 'Válida hasta', 'Ważna do'],
+  send_reply: ['Trimite răspunsul', 'Send reply', 'Antwoord verzenden', 'Antwort senden', 'Envoyer la réponse', 'Enviar respuesta', 'Wyślij odpowiedź'],
+  reply_message: ['Mesaj', 'Message', 'Bericht', 'Nachricht', 'Message', 'Mensaje', 'Wiadomość'],
+  reply_sent: ['Răspuns trimis.', 'Reply sent.', 'Antwoord verzonden.', 'Antwort gesendet.', 'Réponse envoyée.', 'Respuesta enviada.', 'Odpowiedź wysłana.'],
+};
+
+/** Manual offer dialog: client picked from the TMS or typed by hand. */
+export const QUOTE_DIALOG: Record<string, CompactRow> = {
+  client_picker: ['Client din TMS', 'Client from the TMS', 'Klant uit de TMS', 'Kunde aus dem TMS', 'Client du TMS', 'Cliente del TMS', 'Klient z TMS'],
+  client_picker_hint: ['Caută în clienții existenți sau scrie numele unui client nou.', 'Search existing clients or type a new client name.', 'Zoek in bestaande klanten of typ een nieuwe klantnaam.', 'In vorhandenen Kunden suchen oder neuen Kundennamen eingeben.', 'Cherchez parmi les clients existants ou saisissez un nouveau nom.', 'Busca clientes existentes o escribe uno nuevo.', 'Szukaj wśród istniejących klientów lub wpisz nowego.'],
+  client_selected: ['Client selectat din TMS', 'Client selected from the TMS', 'Klant geselecteerd uit de TMS', 'Kunde aus dem TMS ausgewählt', 'Client sélectionné dans le TMS', 'Cliente seleccionado del TMS', 'Klient wybrany z TMS'],
+  client_new: ['Client nou (scris manual)', 'New client (typed by hand)', 'Nieuwe klant (handmatig)', 'Neuer Kunde (manuell)', 'Nouveau client (saisi à la main)', 'Cliente nuevo (manual)', 'Nowy klient (ręcznie)'],
+  client_clear: ['Scrie un client nou', 'Type a new client', 'Nieuwe klant invoeren', 'Neuen Kunden eingeben', 'Saisir un nouveau client', 'Escribir un cliente nuevo', 'Wpisz nowego klienta'],
+  optional: ['opțional', 'optional', 'optioneel', 'optional', 'facultatif', 'opcional', 'opcjonalne'],
+  contact_hint: ['Telefonul și e-mailul se pot completa și mai târziu.', 'Phone and e-mail can be filled in later.', 'Telefoon en e-mail kunnen later worden ingevuld.', 'Telefon und E-Mail können später ergänzt werden.', 'Le téléphone et l’e-mail peuvent être complétés plus tard.', 'El teléfono y el correo pueden completarse después.', 'Telefon i e-mail można uzupełnić później.'],
+  no_client_match: ['Niciun client găsit — numele scris va fi folosit ca client nou.', 'No client found — the typed name is used as a new client.', 'Geen klant gevonden — de getypte naam geldt als nieuwe klant.', 'Kein Kunde gefunden — der eingegebene Name gilt als neuer Kunde.', 'Aucun client trouvé — le nom saisi sert de nouveau client.', 'Ningún cliente encontrado: el nombre escrito se usa como cliente nuevo.', 'Nie znaleziono klienta — wpisana nazwa będzie nowym klientem.'],
 };
 
 export function useQuoteRequestT() {
@@ -98,5 +177,27 @@ export function useQuoteRequestT() {
       return fallback || key;
     },
     [index],
+  );
+}
+
+export function useQuotesPageT() {
+  return useTableT(QUOTES_PAGE);
+}
+
+export function useQuoteDialogT() {
+  return useTableT(QUOTE_DIALOG);
+}
+
+function useTableT(table: Record<string, CompactRow>) {
+  const { i18n } = useTranslation();
+  const lang = (i18n.language || 'ro').substring(0, 2).toLowerCase();
+  const index = Math.max(0, LANGS.indexOf(lang as (typeof LANGS)[number]));
+  return useCallback(
+    (key: string, fallback?: string): string => {
+      const row = table[key];
+      if (row) return row[index] || row[1] || fallback || key;
+      return fallback || key;
+    },
+    [table, index],
   );
 }
