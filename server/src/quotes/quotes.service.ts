@@ -40,11 +40,13 @@ export class QuotesService {
   ) {}
 
   async findAll(companyId?: string | null) {
-    return this.repo.find({
+    const quotes = await this.repo.find({
       where: companyId ? { companyId } : { companyId: IsNull() },
       order: { createdAt: 'DESC' },
       relations: ['replies'],
     });
+    await this.assignMissingQuoteNumbers(quotes);
+    return quotes;
   }
 
   /**
@@ -127,6 +129,15 @@ export class QuotesService {
         // A pricing failure must not block the lead: it stays without a
         // server price, which the dispatcher can calculate later in the TMS.
       }
+    }
+
+    // Every quote gets its readable offer number immediately, so the
+    // dispatcher can quote it to the client before the first PDF exists. A
+    // numbering failure must never lose the lead.
+    try {
+      (data as any).quoteNumber = await this.nextQuoteNumber(new Date());
+    } catch {
+      (data as any).quoteNumber = null;
     }
 
     const quote = this.repo.create(data);
@@ -375,6 +386,26 @@ export class QuotesService {
   }
 
   /**
+   * Quotes that arrived before numbering existed get their number the first
+   * time they are read. Idempotent: a row that already has one is untouched.
+   */
+  private async assignMissingQuoteNumbers(rows: QuoteRequest[]): Promise<void> {
+    for (const row of rows) {
+      if ((row as any).quoteNumber) continue;
+      try {
+        const quoteNumber = await this.nextQuoteNumber(new Date());
+        await this.dataSource.query(
+          `UPDATE quote_requests SET "quoteNumber" = $2 WHERE id = $1 AND "quoteNumber" IS NULL`,
+          [row.id, quoteNumber],
+        );
+        (row as any).quoteNumber = quoteNumber;
+      } catch {
+        // Reading a lead never depends on its number.
+      }
+    }
+  }
+
+  /**
    * The dated VAT rule for a country, exactly like `vat_rules` is meant to be
    * read. A missing rule is reported, never turned into 0%.
    */
@@ -482,7 +513,16 @@ export class QuotesService {
       : vatRule.reverseCharge ? 'reverse_charge' : 'standard';
 
     const language = resolveQuoteLanguage(body?.language ?? (quote as any).quoteLanguage);
-    const quoteNumber = await this.nextQuoteNumber(issuedAt);
+    // Every revision keeps the number of the offer it belongs to: the customer
+    // quotes one number, and the version (`v2`) marks the revision.
+    let quoteNumber = (quote as any).quoteNumber ? String((quote as any).quoteNumber) : '';
+    if (!quoteNumber) {
+      quoteNumber = await this.nextQuoteNumber(issuedAt);
+      await this.dataSource.query(
+        `UPDATE quote_requests SET "quoteNumber" = $2 WHERE id = $1`, [id, quoteNumber],
+      );
+      (quote as any).quoteNumber = quoteNumber;
+    }
 
     const pricingSettings = body?.pricing?.settings ?? null;
     // The printed itemisation must add up to the price: transport absorbs the
@@ -746,6 +786,7 @@ export class QuotesService {
       quoteNumber: row.quoteNumber || `HC-Q-${quoteNumberYear(new Date())}-${String(version).padStart(4, '0')}`,
       issuedAt: row.issuedAt || row.createdAt || null,
       clientName: row.companyName || null,
+      version,
     });
   }
 }

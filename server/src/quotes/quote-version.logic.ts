@@ -67,9 +67,13 @@ export function quotePdfFileName(input: {
   quoteNumber: string;
   issuedAt?: string | Date | null;
   clientName?: string | null;
+  /** Revision of the offer: only printed from v2 on, so revisions never collide. */
+  version?: number | null;
 }): string {
   const number = String(input?.quoteNumber ?? '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 48);
-  const parts = ['Oferta', number, issueDay(input?.issuedAt), fileNamePart(input?.clientName, 60)];
+  const revision = Math.trunc(Number(input?.version) || 0);
+  const reference = revision > 1 ? `${number} v${revision}`.trim() : number;
+  const parts = ['Oferta', reference, issueDay(input?.issuedAt), fileNamePart(input?.clientName, 60)];
   return `${parts.filter(Boolean).join(' - ')}.pdf`;
 }
 

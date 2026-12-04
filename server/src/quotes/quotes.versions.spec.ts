@@ -227,16 +227,18 @@ describe('QuotesService offer versions', () => {
       expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO quote_versions'))).toBe(false);
     });
 
-    it('makes the next version 2 when version 1 exists', async () => {
+    it('keeps the offer number on every revision', async () => {
+      quote.quoteNumber = 'HC-Q-2026-0007';
       query.mockImplementation(async (sql: string, params?: any[]) => {
         if (sql.includes('COALESCE(MAX(version)')) return [{ max: 1 }];
-        if (sql.includes('INSERT INTO quote_number_seq')) return [{ lastNumber: 8 }];
         if (sql.includes('INSERT INTO quote_versions')) return [{ id: 'v-2', version: params?.[1] }];
         return [];
       });
       await service.createVersion('q-1', { price: { net: 2100 }, pricing: { rulesVersion: 'rules-v1' } });
       expect(insertParams()[1]).toBe(2);
-      expect(insertParams()[2]).toBe('HC-Q-2026-0008');
+      expect(insertParams()[2]).toBe('HC-Q-2026-0007');
+      // The revision reuses the offer number: no number is taken from the year.
+      expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO quote_number_seq'))).toBe(false);
     });
   });
 
@@ -493,6 +495,8 @@ describe('QuotesService offer versions', () => {
         companyName: 'Acme SRL',
       }]);
       await expect(service.versionFileName('q-1', 2))
+        .resolves.toBe('Oferta - HC-Q-2026-0003 v2 - 2026-12-03 - Acme SRL.pdf');
+      await expect(service.versionFileName('q-1', 1))
         .resolves.toBe('Oferta - HC-Q-2026-0003 - 2026-12-03 - Acme SRL.pdf');
     });
   });

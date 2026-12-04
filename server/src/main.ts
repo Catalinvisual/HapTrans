@@ -397,7 +397,12 @@ async function preFlightDbFix(): Promise<void> {
     ]) {
       await client.query(ddl).catch(() => {});
     }
-    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_quote_versions_quote_number" ON "quote_versions" ("quoteNumber") WHERE "quoteNumber" IS NOT NULL`).catch(() => {});
+    // The number belongs to the offer, not to a single revision: v2 of an offer
+    // keeps its number, so the same number may repeat across the versions of
+    // one quote. Uniqueness is guaranteed where it is allocated (the per-year
+    // sequence, and one number per quote request).
+    await client.query(`DROP INDEX IF EXISTS "ux_quote_versions_quote_number"`).catch(() => {});
+    await client.query(`CREATE INDEX IF NOT EXISTS "ix_quote_versions_quote_number" ON "quote_versions" ("quoteNumber")`).catch(() => {});
 
     // Per-year sequence behind HC-Q-YYYY-NNNN (atomic, gap-free per year).
     await client.query(`
@@ -456,6 +461,43 @@ async function preFlightDbFix(): Promise<void> {
     ]) {
       await client.query(ddl).catch(() => {});
     }
+
+    // Every quote request owns one readable number from the moment it arrives,
+    // so the dispatcher sees it before the first PDF exists. Existing quotes
+    // inherit the number of their first version; anything left takes the next
+    // number of the year from the same sequence.
+    await client.query(`ALTER TABLE IF EXISTS "quote_requests" ADD COLUMN IF NOT EXISTS "quoteNumber" character varying`).catch(() => {});
+    await client.query(`
+      UPDATE quote_requests q
+      SET "quoteNumber" = first_version."quoteNumber"
+      FROM (
+        SELECT DISTINCT ON ("quoteRequestId") "quoteRequestId", "quoteNumber"
+        FROM quote_versions
+        WHERE "quoteNumber" IS NOT NULL
+        ORDER BY "quoteRequestId", version ASC
+      ) AS first_version
+      WHERE first_version."quoteRequestId" = q.id AND q."quoteNumber" IS NULL
+    `).catch(() => {});
+    const unnumberedQuotes: Array<{ id: string }> = await client
+      .query(`SELECT id FROM quote_requests WHERE "quoteNumber" IS NULL ORDER BY "createdAt" ASC`)
+      .then((res: any) => (res?.rows ?? []) as Array<{ id: string }>)
+      .catch(() => [] as Array<{ id: string }>);
+    for (const row of unnumberedQuotes) {
+      try {
+        const year = new Date().getUTCFullYear();
+        const seq: any = await client.query(
+          `INSERT INTO quote_number_seq ("year", "lastNumber") VALUES ($1, 1)
+           ON CONFLICT ("year") DO UPDATE SET "lastNumber" = quote_number_seq."lastNumber" + 1
+           RETURNING "lastNumber"`,
+          [year],
+        );
+        const number = `HC-Q-${year}-${String(Number(seq?.rows?.[0]?.lastNumber) || 1).padStart(4, '0')}`;
+        await client.query(`UPDATE quote_requests SET "quoteNumber" = $2 WHERE id = $1 AND "quoteNumber" IS NULL`, [row.id, number]);
+      } catch {
+        // A missing number never blocks the boot; findAll assigns one lazily.
+      }
+    }
+    await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS "ux_quote_requests_quote_number" ON "quote_requests" ("quoteNumber") WHERE "quoteNumber" IS NOT NULL`).catch(() => {});
 
     // Invoices table fixes: ensure id and createdAt defaults and backfill any NULL values
     await client.query(`CREATE EXTENSION IF NOT EXISTS "pgcrypto";`).catch(() => {});

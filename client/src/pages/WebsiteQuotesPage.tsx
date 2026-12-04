@@ -82,6 +82,8 @@ interface QuoteRequest {
   priceSource?: string | null;
   priceRulesVersion?: string | null;
   quoteLanguage?: string | null;
+  /** Unique, readable offer number (HC-Q-2026-0007), assigned on arrival. */
+  quoteNumber?: string | null;
   distanceKm?: string;
   hasCalculation?: boolean;
   adrSurcharge?: boolean;
@@ -277,6 +279,9 @@ const WebsiteQuotesPage = () => {
     offerOf(quote).reduce((max, row) => (Number(row.version) > max ? Number(row.version) : max), 0);
   const latestQuoteNumber = (quote: QuoteRequest) =>
     offerOf(quote).find((row) => Number(row.version) === latestVersion(quote))?.quoteNumber || '';
+  // The number of the offer itself: reserved when the quote arrives, so it is
+  // visible before the first PDF and stays the same on every revision.
+  const quoteNumberOf = (quote: QuoteRequest) => quote.quoteNumber || latestQuoteNumber(quote);
   const offerTotal = (quote: QuoteRequest) => {
     const latest = offerOf(quote).find((row) => Number(row.version) === latestVersion(quote));
     const value = latest ? Number(latest.totalAmount) : quote.estimatedPriceAmount;
@@ -338,8 +343,8 @@ const WebsiteQuotesPage = () => {
         vatCountry: offerForm.vatCountry || payload.vatCountry || null,
       });
       toast.success(qv('qv_created'));
-      setOfferForm(EMPTY_OFFER_FORM);
-      setCalculated((prev) => ({ ...prev, [quote.id]: null }));
+      // The server calculation stays available: another revision (and another
+      // PDF) can be generated at any time, without pricing the quote again.
       setAdjustReason('');
       await loadVersions(quote.id);
     } catch (error) {
@@ -398,6 +403,11 @@ const WebsiteQuotesPage = () => {
     } finally {
       setPdfBusy(null);
     }
+  };
+
+  /** Scrolls to the pricing block that turns a price into an offer version. */
+  const goToPricing = () => {
+    document.getElementById('quote-pricing')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   const previewVersion = async (quote: QuoteRequest, version: number) => {
@@ -576,11 +586,14 @@ const WebsiteQuotesPage = () => {
                         <ArrowRight className="h-3 w-3 shrink-0 text-text-muted" />
                         <span className="truncate">{quote.unloadingLocation}</span>
                       </div>
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(quote.status).chip}`}>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(quote.status).chip}`}>
                           {statusLabel(quote.status)}
                         </span>
-                        <span className="text-[10px] text-text-muted">{formatDay(quote.createdAt)}</span>
+                        <span className="min-w-0 flex-1 truncate font-mono text-[9px] font-bold tracking-wide text-text-muted">
+                          {quote.quoteNumber || ''}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-text-muted">{formatDay(quote.createdAt)}</span>
                       </div>
                     </div>
                   </button>
@@ -620,6 +633,12 @@ const WebsiteQuotesPage = () => {
                     <ArrowLeft className="h-3 w-3" /> {qp('back')}
                   </button>
                   <h2 className="truncate text-lg font-black tracking-tight text-text">{clientName(selected)}</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[9px] font-black uppercase tracking-wider text-text-muted">{qp('offer_no')}</span>
+                    <span className="rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-black tracking-wide text-primary">
+                      {quoteNumberOf(selected) || '—'}
+                    </span>
+                  </div>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-secondary">
                     <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(selected.status).chip}`}>
                       {statusLabel(selected.status)}
@@ -738,35 +757,41 @@ const WebsiteQuotesPage = () => {
               </div>
 
               {/* Offer document: the PDF the customer receives. */}
-              <section className="rounded-xl border-2 border-primary/25 bg-primary/5 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-primary">
-                      <FileText className="h-3.5 w-3.5" /> {qp('offer_doc')}
-                    </h3>
-                    <p className="mt-1 text-[11px] text-text-secondary">
-                      {selectedVersions === undefined
-                        ? qp('loading')
-                        : latestVersion(selected) > 0
-                          ? qp('offer_doc_ready')
-                          : qp('offer_doc_hint')}
-                    </p>
-                    {latestVersion(selected) > 0 && (
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-black text-text">
-                        {offerTotal(selected)}
-                        <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-bold text-text-secondary">
-                          {qp('latest')} · v{latestVersion(selected)}
+              <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border bg-gradient-to-r from-primary/10 via-primary/5 to-transparent px-4 py-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-sm">
+                      <FileText className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-[10px] font-black uppercase tracking-wider text-text-secondary">{qp('offer_doc')}</h3>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-md border border-primary/25 bg-card px-1.5 py-0.5 font-mono text-[14px] font-black tracking-wide text-primary">
+                          {quoteNumberOf(selected) || '—'}
                         </span>
-                        {latestQuoteNumber(selected) && (
-                          <span className="rounded-full border border-primary/30 bg-card px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-primary">
-                            {latestQuoteNumber(selected)}
+                        {latestVersion(selected) > 0 && (
+                          <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-text-secondary">
+                            {qp('latest')} v{latestVersion(selected)}
                           </span>
                         )}
                       </div>
-                    )}
+                      <p className="mt-1 max-w-md text-[11px] text-text-secondary">
+                        {selectedVersions === undefined
+                          ? qp('loading')
+                          : latestVersion(selected) > 0
+                            ? qp('offer_doc_ready')
+                            : qp('offer_doc_hint')}
+                      </p>
+                    </div>
                   </div>
+                  <div className="text-right">
+                    <div className="text-[9px] font-black uppercase tracking-wider text-text-muted">{qp('price')}</div>
+                    <div className="text-[16px] font-black leading-tight text-text">{offerTotal(selected) || '—'}</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 px-4 py-3">
                   {latestVersion(selected) > 0 ? (
-                    <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                    <>
                       <button
                         type="button"
                         onClick={() => downloadVersion(selected, latestVersion(selected))}
@@ -783,16 +808,32 @@ const WebsiteQuotesPage = () => {
                       >
                         <Eye className="h-3.5 w-3.5" /> {qp('pdf_preview')}
                       </button>
-                    </div>
+                      <button
+                        type="button"
+                        onClick={() => (calculated[selected.id] ? createVersion(selected) : goToPricing())}
+                        disabled={versionBusy}
+                        className="btn-secondary inline-flex h-10 flex-1 items-center justify-center gap-1.5 px-3 text-xs font-bold disabled:opacity-60 sm:flex-none"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> {qv('qv_new')}
+                      </button>
+                    </>
                   ) : (
-                    <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-400">
-                      {qp('pdf_need_version')}
-                    </span>
+                    <>
+                      <button
+                        type="button"
+                        onClick={goToPricing}
+                        className="btn-primary inline-flex h-10 items-center justify-center gap-1.5 px-4 text-xs font-bold"
+                      >
+                        <FileText className="h-3.5 w-3.5" /> {qp('pdf_generate')}
+                      </button>
+                      <span className="text-[11px] font-semibold text-text-secondary">{qp('pdf_need_version')}</span>
+                    </>
                   )}
                 </div>
               </section>
 
               {/* Pricing + versions */}
+              <div id="quote-pricing" className="scroll-mt-4">
               <SectionCard
                 icon={<Calculator className="h-3.5 w-3.5" />}
                 title={qv('qv_title')}
@@ -955,6 +996,7 @@ const WebsiteQuotesPage = () => {
                   </div>
                 )}
               </SectionCard>
+              </div>
 
               {/* Notes + attachment */}
               {(selected.notes || selected.attachmentUrl) && (

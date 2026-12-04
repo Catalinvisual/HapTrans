@@ -116,6 +116,14 @@ export class QuoteRequest {
   @Column({ nullable: true })
   quoteLanguage: string;
 
+  /**
+   * Readable, unique offer number (`HC-Q-2026-0007`), allocated when the quote
+   * arrives. It is printed on the offer and used in the PDF file name; every
+   * revision of the offer keeps it and only the version number changes.
+   */
+  @Column({ nullable: true })
+  quoteNumber: string;
+
   @Column({ nullable: true })
   distanceKm: string;
 

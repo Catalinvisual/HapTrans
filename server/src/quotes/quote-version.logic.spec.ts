@@ -89,6 +89,16 @@ describe('quote numbering', () => {
   it('omits the client and the date when they are unknown', () => {
     expect(quotePdfFileName({ quoteNumber: 'HC-Q-2026-0003', issuedAt: null, clientName: null }))
       .toBe('Oferta - HC-Q-2026-0003.pdf');
+    // A revision keeps the offer number and adds its version, so the files of
+    // one offer never overwrite each other in the HC-PDF folder.
+    expect(quotePdfFileName({
+      quoteNumber: 'HC-Q-2026-0003',
+      issuedAt: '2026-12-04T10:00:00.000Z',
+      clientName: 'GammaLog SRL',
+      version: 2,
+    })).toBe('Oferta - HC-Q-2026-0003 v2 - 2026-12-04 - GammaLog SRL.pdf');
+    expect(quotePdfFileName({ quoteNumber: 'HC-Q-2026-0003', version: 1 }))
+      .toBe('Oferta - HC-Q-2026-0003.pdf');
   });
 });
 
