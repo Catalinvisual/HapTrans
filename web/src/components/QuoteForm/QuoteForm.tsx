@@ -491,7 +491,15 @@ const QuoteForm = () => {
             )}
           </div>
           {/* Hidden input to ensure required validation passes */}
-          <input type="text" style={{ opacity: 0, height: 0, position: 'absolute' }} required value={formData.truckType} onChange={() => {}} />
+          <input
+            type="text"
+            aria-hidden="true"
+            tabIndex={-1}
+            style={{ opacity: 0, width: 0, height: 0, position: 'absolute', pointerEvents: 'none' }}
+            required
+            value={formData.truckType}
+            onChange={() => {}}
+          />
         </div>
 
         <div className={styles.inputGroup}>

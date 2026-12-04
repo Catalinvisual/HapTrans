@@ -303,6 +303,7 @@ export default function PricingRulesSettings({ canEdit = true }: { canEdit?: boo
                     <div className="flex items-center gap-2">
                       {def.unit === 'modes' ? (
                         <select
+                          aria-label={label(def.labelKey)}
                           className="input text-sm font-semibold"
                           value={draft.valueText || 'groupage'}
                           disabled={!canEdit}
@@ -316,6 +317,7 @@ export default function PricingRulesSettings({ canEdit = true }: { canEdit?: boo
                       ) : (
                         <>
                           <input
+                            aria-label={label(def.labelKey)}
                             type="number"
                             className="input text-sm font-bold"
                             value={draft.value}

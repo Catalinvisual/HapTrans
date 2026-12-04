@@ -46,6 +46,26 @@ interface OrderWizardProps {
   isPortal?: boolean;
   prefill?: OrderWizardPrefill | null;
 }
+// Step titles live in the wizard: the interface keeps seven languages, and a
+// missing catalogue entry used to fall back to English on the visible labels.
+const STEP_TITLES: Record<string, Record<string, string>> = {
+  stepGeneral: {
+    ro: 'Informații generale', en: 'General Info', nl: 'Algemene informatie',
+    de: 'Allgemeine Informationen', fr: 'Informations générales',
+    es: 'Información general', pl: 'Informacje ogólne',
+  },
+  stepRoute: {
+    ro: 'Ridicare și livrare', en: 'Pickup & Delivery', nl: 'Ophalen & leveren',
+    de: 'Abholung & Lieferung', fr: 'Enlèvement & livraison',
+    es: 'Recogida y entrega', pl: 'Załadunek i dostawa',
+  },
+  stepCargo: {
+    ro: 'Articole de marfă', en: 'Cargo Items', nl: 'Ladingartikelen',
+    de: 'Frachtstücke', fr: 'Articles de fret',
+    es: 'Artículos de carga', pl: 'Pozycje ładunku',
+  },
+};
+
 const STEPS = [{
   id: 'general',
   titleKey: 'stepGeneral',
@@ -281,8 +301,13 @@ export default function OrderWizard({
   prefill,
 }: OrderWizardProps) {
   const {
-    t
+    t,
+    i18n,
   } = useTranslation();
+  const stepTitle = (step: (typeof STEPS)[number]) => {
+    const language = String(i18n?.language || 'en').slice(0, 2).toLowerCase();
+    return STEP_TITLES[step.titleKey]?.[language] || step.fallbackTitle;
+  };
   const [loading, setLoading] = useState(false);
   const [clients, setClients] = useState<any[]>([]);
   // Stops of the trip that carries this order. They stay read-only here: the
@@ -1319,7 +1344,7 @@ export default function OrderWizard({
             <h2 className="text-lg font-bold text-text-primary">
               {orderId ? t('editOrder', 'Edit Order') : t('createOrder', 'Create New Order')}
             </h2>
-            <p className="text-xs text-text-secondary mt-0.5">{t("jsx_step")}{currentStep + 1} of {STEPS.length} — {t(STEPS[currentStep].titleKey, STEPS[currentStep].fallbackTitle)}
+            <p className="text-xs text-text-secondary mt-0.5">{t("jsx_step")} {currentStep + 1}/{STEPS.length} — {stepTitle(STEPS[currentStep])}
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 hover:bg-surface rounded-xl transition-colors text-text-secondary">
@@ -1382,7 +1407,7 @@ export default function OrderWizard({
                     </button>
                   </div>
                   <span className={`text-[10px] mt-1.5 font-semibold text-center leading-tight ${isActive ? 'text-primary' : 'text-text-secondary'}`}>
-                    {t(step.titleKey, step.fallbackTitle)}
+                    {stepTitle(step)}
                   </span>
                 </div>
               );

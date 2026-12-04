@@ -270,7 +270,7 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
           </button>
         </div>
 
-        <div className="px-5 py-4 overflow-y-auto custom-scrollbar space-y-4">
+        <div className="px-5 py-4 overflow-y-auto custom-scrollbar space-y-4 min-h-0">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold text-text-secondary mb-1 uppercase tracking-wider">{t('pickup')}</label>
@@ -284,6 +284,7 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
               <div>
                 <label className="block text-[11px] font-bold text-text-secondary mb-1 uppercase tracking-wider">{t('weight')}</label>
                 <input
+                  aria-label={t('weight')}
                   type="number"
                   min="0"
                   step="1"
@@ -295,6 +296,7 @@ export default function QuickQuoteCalculator({ isOpen, onClose, onPrefill }: Pro
               <div>
                 <label className="block text-[11px] font-bold text-text-secondary mb-1 uppercase tracking-wider">{t('pallets')}</label>
                 <input
+                  aria-label={t('pallets')}
                   type="number"
                   min="0"
                   step="1"
