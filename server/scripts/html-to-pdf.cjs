@@ -25,6 +25,8 @@ const puppeteer = require('puppeteer');
     await page.setContent(fs.readFileSync(input, 'utf8'), { waitUntil: 'load' });
     const pdf = await page.pdf({
       format: 'A4',
+      // The offer document is issued in landscape, like the API renders it.
+      landscape: true,
       printBackground: true,
       margin: { top: '0mm', right: '0mm', bottom: '0mm', left: '0mm' },
     });

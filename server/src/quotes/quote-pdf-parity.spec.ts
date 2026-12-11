@@ -89,7 +89,8 @@ const CASES = [
     price: { net: 2100, vat: null, gross: null, vatRate: null, vatTreatment: 'unconfigured', vatReason: 'no_vat_rule_for_country_and_date', vatCountry: 'NL', vatDate: '2026-12-03' },
     net: '2100.00 EUR',
     vatLabel: 'VAT - to be determined',
-    vat: 'N/A',
+    // No VAT amount line at all: the note below the totals explains why.
+    vat: null,
     totalLabel: 'Total (VAT excluded)',
     total: '2100.00 EUR',
   },
@@ -108,7 +109,12 @@ describe('offer document parity with the frozen snapshot', () => {
 
       const html = quoteSnapshotHtml(snapshot, { company });
       expect(totalsRow(html, 'Net amount')).toBe(testCase.net);
-      expect(totalsRow(html, testCase.vatLabel)).toBe(testCase.vat);
+      if (testCase.vat) {
+        expect(totalsRow(html, testCase.vatLabel)).toBe(testCase.vat);
+      } else {
+        expect(totalsRow(html, testCase.vatLabel)).toBeUndefined();
+        expect(html).not.toContain('>N/A<');
+      }
       expect(totalsRow(html, testCase.totalLabel)).toBe(testCase.total);
       // The printed lines always add up to the net amount.
       expect(snapshot.services!.reduce((sum, line) => sum + line.amount, 0)).toBe(2100);
@@ -187,6 +193,10 @@ describe('rendered PDF parity', () => {
         const pdf = fs.readFileSync(pdfFile);
         expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
         expect(pdf.length).toBeGreaterThan(20000);
+        // A4 landscape: the media box is wider than it is high.
+        const mediaBox = /MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(pdf.toString('latin1'));
+        expect(mediaBox).not.toBeNull();
+        expect(Number(mediaBox![1])).toBeGreaterThan(Number(mediaBox![2]));
 
         const text = execSync(`"${pdftotextPath}" -layout "${pdfFile}" -`, { encoding: 'utf8' });
         expect(text).toContain('TRANSPORT QUOTATION');

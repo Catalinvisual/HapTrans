@@ -401,7 +401,6 @@ const DOC = {
   issuedTime: 'Issue time',
   preparedBy: 'Prepared by',
   offer: 'Offer number',
-  version: 'Version',
   validUntil: 'Valid until',
   validity: 'Offer validity',
   paymentTerms: 'Payment terms',
@@ -430,8 +429,8 @@ const DOC = {
     'The applicable VAT could not be determined from the information available when this offer was issued. ' +
     'VAT will be confirmed before invoicing; it is not included in the amount above.',
   standard: "This offer is subject to HapCargo's general terms and conditions of carriage.",
-  acceptanceNote: (offerNumber: string) =>
-    `To accept this offer, reply to this e-mail or contact us quoting offer number ${offerNumber}. ` +
+  acceptanceNote: (reference: string) =>
+    `To accept this offer, reply to this e-mail or contact us quoting ${reference}. ` +
     'An order is only binding once it has been confirmed in writing by HapCargo.',
 };
 
@@ -541,12 +540,12 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   ].filter(Boolean).map((line) => `<div>${line}</div>`).join('');
 
   const author = s.author?.name || s.internal?.createdBy || null;
+  // The offer number is printed once, as the badge next to the title. The
+  // revision is not printed: the customer quotes one number.
   const metaRows = [
     [DOC.issued, formatDate(s.issuedAt)],
     [DOC.issuedTime, s.issuedTime || String(s.issuedAt || '').slice(11, 16)],
     [DOC.preparedBy, author],
-    [DOC.offer, s.quoteNumber],
-    [DOC.version, `v${s.version}`],
   ]
     .filter(([, value]) => present(value))
     .map(([label, value]) => `<div class="meta-row"><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`)
@@ -584,7 +583,7 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
       ? `<li><b>${DOC.paymentTerms}:</b> ${escapeHtml(s.terms?.paymentTermsDays)} ${DOC.days}</li>`
       : '',
     `<li><b>${DOC.transportConditions}:</b> ${escapeHtml(DOC.standard)}</li>`,
-    `<li><b>${DOC.acceptance}:</b> ${escapeHtml(DOC.acceptanceNote(s.quoteNumber))}</li>`,
+    `<li><b>${DOC.acceptance}:</b> ${escapeHtml(DOC.acceptanceNote('the offer number above'))}</li>`,
     present(s.terms?.note) ? `<li><b>${DOC.notes}:</b> ${escapeHtml(s.terms?.note)}</li>` : '',
   ].filter(Boolean).join('');
 
@@ -606,9 +605,9 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   ].filter((line) => present(line)).map((line) => escapeHtml(line)).join(' · ');
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>${escapeHtml(DOC.title)} ${escapeHtml(s.quoteNumber)} v${escapeHtml(s.version)}</title>
+<title>${escapeHtml(DOC.title)} ${escapeHtml(s.quoteNumber)}</title>
 <style>
-  @page { size: A4; margin: 0; }
+  @page { size: A4 landscape; margin: 0; }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: #ffffff; }
   body {
@@ -618,7 +617,11 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   }
   /* The offer is composed to fit one A4 page: a single scale keeps the header,
      the price table and the terms together with no page break to manage. */
-  body { zoom: .85; }
+  body { zoom: 1; }
+  /* Landscape sheet: route and cargo on the left, price and terms on the right. */
+  .doc-columns { display: flex; gap: 5mm; align-items: flex-start; }
+  .doc-col-main { flex: 1 1 58%; min-width: 0; }
+  .doc-col-side { flex: 0 0 40%; min-width: 0; }
   table.page { width: 100%; border-collapse: collapse; }
   table.page > thead { display: table-header-group; }
   table.page > tfoot { display: table-footer-group; }
@@ -670,7 +673,7 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   table.items tbody td { padding: 1.4mm 3mm; border-bottom: 1px solid #eaecf0; }
   table.items tbody tr:nth-child(even) td { background: #f8fafc; }
   .right { text-align: right; white-space: nowrap; }
-  table.totals { width: 82mm; margin-left: auto; border-collapse: collapse; margin-top: 3mm; }
+  table.totals { width: 100%; border-collapse: collapse; margin-top: 3mm; }
   table.totals td { padding: 1.4mm 0; white-space: nowrap; }
   table.totals td.label { padding-right: 4mm; }
   table.totals td.label { color: #475467; }
@@ -709,50 +712,56 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   <tbody><tr><td>
     <div class="doc-title-row">
       <div class="doc-title">${DOC.title}</div>
-      <div class="doc-badge">${escapeHtml(s.quoteNumber)} · v${escapeHtml(s.version)}</div>
+      <div class="doc-badge">${escapeHtml(s.quoteNumber)}</div>
     </div>
-    <div class="doc-subtitle">${DOC.version} v${escapeHtml(s.version)}${s.terms?.validUntil ? ` · ${DOC.validUntil} ${escapeHtml(formatDate(s.terms.validUntil))}` : ''}</div>
+    ${s.terms?.validUntil ? `<div class="doc-subtitle">${DOC.validUntil} ${escapeHtml(formatDate(s.terms.validUntil))}</div>` : ''}
 
-    <div class="section">
-      <h3>${DOC.customer}</h3>
-      <div class="card">
-        <div class="client-name">${escapeHtml(s.client?.companyName || 'N/A')}</div>
-        ${customerRows ? `<table class="kv"><tbody>${customerRows}</tbody></table>` : ''}
+    <div class="doc-columns">
+      <div class="doc-col-main">
+        <div class="section">
+          <h3>${DOC.customer}</h3>
+          <div class="card">
+            <div class="client-name">${escapeHtml(s.client?.companyName || 'N/A')}</div>
+            ${customerRows ? `<table class="kv"><tbody>${customerRows}</tbody></table>` : ''}
+          </div>
+        </div>
+
+        <div class="section">
+          <h3>${DOC.transport}</h3>
+          <div class="card">
+            <table style="width:100%;border-collapse:collapse"><tr>
+              ${stopBlock(DOC.pickup, pickup)}
+              ${stopBlock(DOC.delivery, delivery)}
+            </tr></table>
+          </div>
+        </div>
+
+        ${cargoRows ? `<div class="section">
+          <h3>${DOC.cargo}</h3>
+          <div class="card"><table class="kv"><tbody>${cargoRows}</tbody></table></div>
+        </div>` : ''}
       </div>
-    </div>
 
-    <div class="section">
-      <h3>${DOC.transport}</h3>
-      <div class="card">
-        <table style="width:100%;border-collapse:collapse"><tr>
-          ${stopBlock(DOC.pickup, pickup)}
-          ${stopBlock(DOC.delivery, delivery)}
-        </tr></table>
+      <div class="doc-col-side">
+        <div class="section">
+          <h3>${DOC.price}</h3>
+          <table class="items">
+            <thead><tr><th>${DOC.description}</th><th class="right">${DOC.amount}</th></tr></thead>
+            <tbody>${priceRows}</tbody>
+          </table>
+          <table class="totals">
+            <tr><td class="label">${DOC.net}</td><td class="right">${moneyValue(net, currency)}</td></tr>
+            ${vatTreatment === 'unconfigured' ? '' : `<tr><td class="label">${escapeHtml(vatLabel)}</td><td class="right">${moneyValue(vatValue, currency)}</td></tr>`}
+            <tr class="grand"><td>${DOC.total === totalLabel ? DOC.total : totalLabel}</td><td class="right">${moneyValue(totalValue, currency)}</td></tr>
+          </table>
+          ${vatExplanation ? `<div class="vat-note">${escapeHtml(vatExplanation)}</div>` : ''}
+        </div>
+
+        <div class="section">
+          <h3>${DOC.terms}</h3>
+          <ul class="terms">${termsItems}</ul>
+        </div>
       </div>
-    </div>
-
-    ${cargoRows ? `<div class="section">
-      <h3>${DOC.cargo}</h3>
-      <div class="card"><table class="kv"><tbody>${cargoRows}</tbody></table></div>
-    </div>` : ''}
-
-    <div class="section">
-      <h3>${DOC.price}</h3>
-      <table class="items">
-        <thead><tr><th>${DOC.description}</th><th class="right">${DOC.amount}</th></tr></thead>
-        <tbody>${priceRows}</tbody>
-      </table>
-      <table class="totals">
-        <tr><td class="label">${DOC.net}</td><td class="right">${moneyValue(net, currency)}</td></tr>
-        <tr><td class="label">${escapeHtml(vatLabel)}</td><td class="right">${vatValue === null ? 'N/A' : moneyValue(vatValue, currency)}</td></tr>
-        <tr class="grand"><td>${DOC.total === totalLabel ? DOC.total : totalLabel}</td><td class="right">${moneyValue(totalValue, currency)}</td></tr>
-      </table>
-      ${vatExplanation ? `<div class="vat-note">${escapeHtml(vatExplanation)}</div>` : ''}
-    </div>
-
-    <div class="section">
-      <h3>${DOC.terms}</h3>
-      <ul class="terms">${termsItems}</ul>
     </div>
   </td></tr></tbody>
 </table>

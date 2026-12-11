@@ -9,6 +9,7 @@ import api from '../lib/api';
 import toast from 'react-hot-toast';
 import AddressAutocomplete from './AddressAutocomplete';
 import CustomSelect from './CustomSelect';
+import { currencySelectOptions } from '../lib/currencyOptions';
 import ClientPortalAccess from './ClientPortalAccess';
 import InvoicesPage from '../pages/InvoicesPage';
 import TripsPage from '../pages/TripsPage';
@@ -314,7 +315,7 @@ export default function ClientDetails({
             </div>
             <div>
               <label className="label">{t('defaultCurrency')}</label>
-              <CustomSelect value={generalForm.currency || 'EUR'} onChange={val => setGeneralForm({ ...generalForm, currency: val })} options={[{ value: 'EUR', label: 'EUR (€)' }, { value: 'RON', label: 'RON (lei)' }, { value: 'USD', label: 'USD ($)' }, { value: 'GBP', label: 'GBP (£)' }]} />
+              <CustomSelect value={generalForm.currency || 'EUR'} onChange={val => setGeneralForm({ ...generalForm, currency: val })} options={currencySelectOptions()} />
             </div>
             <div>
               <label className="label">{t('preferredInvoiceLanguage')}</label>

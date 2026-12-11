@@ -178,8 +178,9 @@ describe('quote snapshot', () => {
 describe('quote document', () => {
   it('renders every required field from the snapshot', () => {
     const html = quoteSnapshotHtml(buildQuoteSnapshot(input()));
-    expect(html).toContain('HC-Q-2026-0001');
-    expect(html).toContain('v1');
+    // The number is printed once, in the badge; the revision is not printed.
+    expect(html.match(/HC-Q-2026-0001/g)?.length).toBe(2); // <title> + badge
+    expect(html).not.toContain('v1');
     expect(html).toContain('Acme SRL');
     expect(html).toContain('Bucharest');
     expect(html).toContain('Rotterdam');
@@ -209,9 +210,9 @@ describe('quote document', () => {
       price: { net: 2000, vat: null, gross: null, vatRate: null, vatTreatment: 'unconfigured', vatReason: 'no_vat_rule_for_country_and_date' },
     }));
     const html = quoteSnapshotHtml(snap);
-    expect(html).toContain('VAT - to be determined');
-    // An unknown VAT is never printed as a zero amount.
-    expect(html).toContain('VAT - to be determined</td><td class="right">N/A</td>');
+    // An unknown VAT gets an explanation, never an "N/A" amount line.
+    expect(html).toContain('The applicable VAT could not be determined');
+    expect(html).not.toContain('N/A');
     expect(html).toContain('Total (VAT excluded)');
   });
 

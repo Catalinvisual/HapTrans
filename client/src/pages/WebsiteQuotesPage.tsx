@@ -35,6 +35,7 @@ import PalletIcon from '../components/icons/PalletIcon';
 import WeightKgIcon from '../components/icons/WeightKgIcon';
 import QuoteRequestModal from '../components/QuoteRequestModal';
 import { archiveAndDownloadPdf, triggerBrowserDownload } from '../lib/pdfArchiveHelper';
+import { currencySelectOptions } from '../lib/currencyOptions';
 
 interface QuoteReply {
   id: string;
@@ -105,6 +106,11 @@ interface QuoteVersionRow {
   createdByName?: string | null;
   createdAt: string;
   quoteNumber?: string | null;
+  /** Stored with the snapshot, so an existing offer can be edited without a
+   *  fresh calculation. */
+  services?: Array<{ key: string; amount: number }> | null;
+  vatCountry?: string | null;
+  rulesVersion?: string | null;
 }
 
 const STATUS_TONE: Record<string, { chip: string; bar: string; dot: string }> = {
@@ -116,7 +122,7 @@ const STATUS_TONE: Record<string, { chip: string; bar: string; dot: string }> = 
   rejected: { chip: 'bg-rose-500/10 text-rose-700 border-rose-500/25 dark:text-rose-400', bar: 'bg-rose-400', dot: 'bg-rose-500' },
 };
 
-const EMPTY_OFFER_FORM = { amount: '', currency: 'EUR', validUntil: '', terms: '', vatCountry: '' };
+const EMPTY_OFFER_FORM = { amount: '', currency: 'EUR', validUntil: '', terms: '', vatCountry: 'RO' };
 
 const formatDay = (value?: string | null) => {
   if (!value) return '—';
@@ -195,6 +201,9 @@ const WebsiteQuotesPage = () => {
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
   // The first loaded offer is opened once; a manual "back" is never overridden.
   const didAutoOpen = useRef(false);
+  // The offer form is filled from the latest version once per quote, so an
+  // existing offer can be corrected instead of typed again from scratch.
+  const prefilledQuote = useRef<string | null>(null);
 
   const statusOptions = [
     { value: 'all', label: qp('all_statuses') },
@@ -269,10 +278,31 @@ const WebsiteQuotesPage = () => {
 
   const openQuote = (id: string) => {
     setSelectedId(id);
-    setOfferForm(EMPTY_OFFER_FORM);
+    setOfferForm({ ...EMPTY_OFFER_FORM });
     setAdjustReason('');
+    prefilledQuote.current = null;
     if (!versions[id]) void loadVersions(id);
   };
+
+  // Fill the price block from the stored offer the first time a quote opens.
+  // Nothing is deleted: the dispatcher sees the current figure and can change it.
+  useEffect(() => {
+    if (!selectedId || prefilledQuote.current === selectedId) return;
+    const rows = versions[selectedId];
+    if (!rows) return;
+    prefilledQuote.current = selectedId;
+    const latest = rows.reduce<QuoteVersionRow | undefined>(
+      (best, row) => (!best || Number(row.version) > Number(best.version) ? row : best),
+      undefined,
+    );
+    setOfferForm({
+      amount: latest ? String(Number(latest.totalAmount)) : '',
+      currency: latest?.currency || 'EUR',
+      validUntil: latest?.validUntil || '',
+      terms: '',
+      vatCountry: 'RO',
+    });
+  }, [selectedId, versions]);
 
   const offerOf = (quote: QuoteRequest) => versions[quote.id] || [];
   const latestVersion = (quote: QuoteRequest) =>
@@ -282,6 +312,17 @@ const WebsiteQuotesPage = () => {
   // The number of the offer itself: reserved when the quote arrives, so it is
   // visible before the first PDF and stays the same on every revision.
   const quoteNumberOf = (quote: QuoteRequest) => quote.quoteNumber || latestQuoteNumber(quote);
+  /** Current offer figure: the stored version, or the fresh server price. */
+  const offerBaseAmount = (quote: QuoteRequest): number | null => {
+    const latest = offerOf(quote).reduce<QuoteVersionRow | undefined>(
+      (best, row) => (!best || Number(row.version) > Number(best.version) ? row : best),
+      undefined,
+    );
+    if (latest) return Number(latest.totalAmount);
+    const server = calculated[quote.id];
+    return server?.net !== undefined && server?.net !== null ? Number(server.net) : null;
+  };
+
   const offerTotal = (quote: QuoteRequest) => {
     const latest = offerOf(quote).find((row) => Number(row.version) === latestVersion(quote));
     const value = latest ? Number(latest.totalAmount) : quote.estimatedPriceAmount;
@@ -311,13 +352,25 @@ const WebsiteQuotesPage = () => {
     }
   };
 
-  const createVersion = async (quote: QuoteRequest) => {
+  /**
+   * Saves the offer. A draft version is updated in place, so editing the
+   * existing offer does not create a new revision; an accepted version stays
+   * frozen and the change becomes the next version.
+   */
+  const saveOffer = async (quote: QuoteRequest) => {
     const server = calculated[quote.id];
-    if (!server?.versionPayload) {
+    const stored = offerOf(quote).reduce<QuoteVersionRow | undefined>(
+      (best, row) => (!best || Number(row.version) > Number(best.version) ? row : best),
+      undefined,
+    );
+    // A stored offer can be edited without pricing it again: its own rules
+    // version and service lines are reused. A quote without any version still
+    // needs one server calculation first.
+    if (!server?.versionPayload && !(stored && stored.rulesVersion)) {
       toast.error(qv('qv_calc_required'));
       return;
     }
-    const base = Number(server.net);
+    const base = Number(stored?.totalAmount ?? server?.net);
     const entered = offerForm.amount === '' ? base : Number(offerForm.amount);
     if (!Number.isFinite(entered) || entered <= 0) {
       toast.error(qv('qv_error'));
@@ -331,8 +384,15 @@ const WebsiteQuotesPage = () => {
     }
     setVersionBusy(true);
     try {
-      const payload = server.versionPayload;
-      await api.post(`/quotes/${quote.id}/versions`, {
+      const payload = server?.versionPayload || {
+        price: { net: base },
+        currency: stored?.currency || 'EUR',
+        validUntil: stored?.validUntil || null,
+        services: stored?.services || [],
+        vatCountry: stored?.vatCountry || null,
+        pricing: { rulesVersion: stored?.rulesVersion, rulesSource: 'stored_snapshot' },
+      };
+      const body = {
         ...payload,
         totalAmount: entered,
         price: { net: entered },
@@ -341,8 +401,15 @@ const WebsiteQuotesPage = () => {
         validUntil: offerForm.validUntil || payload.validUntil || null,
         terms: offerForm.terms || null,
         vatCountry: offerForm.vatCountry || payload.vatCountry || null,
-      });
-      toast.success(qv('qv_created'));
+      };
+      const latest = stored;
+      const editInPlace = Boolean(latest && latest.status === 'draft');
+      if (editInPlace && latest) {
+        await api.put(`/quotes/${quote.id}/versions/${latest.version}`, body);
+      } else {
+        await api.post(`/quotes/${quote.id}/versions`, body);
+      }
+      toast.success(editInPlace ? qv('qv_updated') : qv('qv_created'));
       // The server calculation stays available: another revision (and another
       // PDF) can be generated at any time, without pricing the quote again.
       setAdjustReason('');
@@ -386,17 +453,18 @@ const WebsiteQuotesPage = () => {
       const named = /filename="?([^";]+)"?/.exec(disposition)?.[1];
       const row = offerOf(quote).find((item) => Number(item.version) === version);
       const defaultFilename = named || `Oferta - ${row?.quoteNumber || quote.id.slice(0, 8)}.pdf`;
-      triggerBrowserDownload(blob, defaultFilename);
-      // Every downloaded offer is also filed in the HC-PDF shared folder, like
-      // the other generated PDFs. Archiving runs after the download, so the
-      // dispatcher never waits for the NAS.
-      void archiveAndDownloadPdf({
+      // The offer goes straight into the HC-PDF shared folder. No browser save
+      // dialog: the NAS file is the deliverable, the button reports its name.
+      const result = await archiveAndDownloadPdf({
         pdfBlob: blob,
         defaultFilename,
         sourceType: 'quote',
         sourceId: `${quote.id}-v${version}`,
         sourceReference: row?.quoteNumber || quote.companyName || quote.id,
       });
+      // Never lose the document: only when the NAS write fails, fall back to the
+      // browser download.
+      if (result.status === 'failed') triggerBrowserDownload(blob, defaultFilename);
     } catch (error) {
       console.error('Failed to download quote version', error);
       toast.error(qv('qv_error'));
@@ -590,8 +658,8 @@ const WebsiteQuotesPage = () => {
                         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(quote.status).chip}`}>
                           {statusLabel(quote.status)}
                         </span>
-                        <span className="min-w-0 flex-1 truncate font-mono text-[9px] font-bold tracking-wide text-text-muted">
-                          {quote.quoteNumber || ''}
+                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] font-black tracking-wide text-primary">
+                          {quoteNumberOf(quote)}
                         </span>
                         <span className="shrink-0 text-[10px] text-text-muted">{formatDay(quote.createdAt)}</span>
                       </div>
@@ -765,16 +833,6 @@ const WebsiteQuotesPage = () => {
                     </div>
                     <div className="min-w-0">
                       <h3 className="text-[10px] font-black uppercase tracking-wider text-text-secondary">{qp('offer_doc')}</h3>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-md border border-primary/25 bg-card px-1.5 py-0.5 font-mono text-[14px] font-black tracking-wide text-primary">
-                          {quoteNumberOf(selected) || '—'}
-                        </span>
-                        {latestVersion(selected) > 0 && (
-                          <span className="rounded-full border border-border bg-surface px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-text-secondary">
-                            {qp('latest')} v{latestVersion(selected)}
-                          </span>
-                        )}
-                      </div>
                       <p className="mt-1 max-w-md text-[11px] text-text-secondary">
                         {selectedVersions === undefined
                           ? qp('loading')
@@ -810,11 +868,10 @@ const WebsiteQuotesPage = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => (calculated[selected.id] ? createVersion(selected) : goToPricing())}
-                        disabled={versionBusy}
+                        onClick={goToPricing}
                         className="btn-secondary inline-flex h-10 flex-1 items-center justify-center gap-1.5 px-3 text-xs font-bold disabled:opacity-60 sm:flex-none"
                       >
-                        <Plus className="h-3.5 w-3.5" /> {qv('qv_new')}
+                        <Plus className="h-3.5 w-3.5" /> {qp('edit_offer')}
                       </button>
                     </>
                   ) : (
@@ -843,62 +900,67 @@ const WebsiteQuotesPage = () => {
                   </span>
                 ) : null}
               >
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
-                  <label className="block">
-                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-text-secondary">{qv('qv_vat_country')}</span>
+                {/* One row, one label line per field: every control starts at
+                    the same height instead of drifting a few pixels. */}
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="h-[13px] truncate text-[10px] font-black uppercase leading-[13px] tracking-wider text-text-secondary">{qv('qv_vat_country')}</span>
                     <input
                       value={offerForm.vatCountry}
                       maxLength={2}
                       placeholder="RO"
                       onChange={(e) => setOfferForm({ ...offerForm, vatCountry: e.target.value.toUpperCase().replace(/[^A-Z]/g, '') })}
-                      className="input h-9 w-full text-sm font-semibold uppercase"
+                      className="input h-[38px] w-full text-sm font-semibold uppercase"
                     />
-                  </label>
-                  <div className="flex items-end">
-                    <button
-                      type="button"
-                      onClick={() => calculateOffer(selected)}
-                      disabled={calcBusy === selected.id}
-                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 text-[11px] font-bold text-primary transition-opacity hover:opacity-90 disabled:opacity-60"
-                    >
-                      {calcBusy === selected.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Calculator className="h-3.5 w-3.5" />} {qv('qv_calc')}
-                    </button>
                   </div>
-                  <label className="block">
-                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-text-secondary">{qv('qv_amount')}</span>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="h-[13px] truncate text-[10px] font-black uppercase leading-[13px] tracking-wider text-text-secondary">{qv('qv_amount')}</span>
                     <input
                       type="number"
                       step="0.01"
                       value={offerForm.amount}
                       onChange={(e) => setOfferForm({ ...offerForm, amount: e.target.value })}
-                      className="input h-9 w-full text-sm font-semibold"
+                      className="input h-[38px] w-full text-sm font-semibold"
                     />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-text-secondary">{qv('qv_currency')}</span>
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="h-[13px] truncate text-[10px] font-black uppercase leading-[13px] tracking-wider text-text-secondary">{qv('qv_currency')}</span>
                     <CustomSelect
                       value={offerForm.currency}
                       onChange={(value) => setOfferForm({ ...offerForm, currency: value })}
-                      options={['EUR', 'RON', 'USD', 'GBP', 'PLN'].map((code) => ({ value: code, label: code }))}
+                      options={currencySelectOptions()}
                     />
-                  </label>
-                  <div>
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="h-[13px] truncate text-[10px] font-black uppercase leading-[13px] tracking-wider text-text-secondary">{qv('qv_valid_until')}</span>
                     <DateField
                       value={offerForm.validUntil}
                       onChange={(value) => setOfferForm({ ...offerForm, validUntil: value })}
                       lang={lang}
-                      label={qv('qv_valid_until')}
                       title={qv('qv_valid_until')}
+                      placeholder="—"
                     />
                   </div>
-                  <div className="flex items-end">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="h-[13px]" aria-hidden />
                     <button
                       type="button"
-                      onClick={() => createVersion(selected)}
-                      disabled={versionBusy || !calculated[selected.id]}
-                      className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[11px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                      onClick={() => calculateOffer(selected)}
+                      disabled={calcBusy === selected.id}
+                      className="inline-flex h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 text-[11px] font-bold text-primary transition-opacity hover:opacity-90 disabled:opacity-60"
                     >
-                      <Plus className="h-3.5 w-3.5" /> {qv('qv_new')}
+                      {calcBusy === selected.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Calculator className="h-3.5 w-3.5" />} {qv('qv_calc')}
+                    </button>
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <span className="h-[13px]" aria-hidden />
+                    <button
+                      type="button"
+                      onClick={() => saveOffer(selected)}
+                      disabled={versionBusy || offerBaseAmount(selected) === null}
+                      className="inline-flex h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-2 text-[11px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> {latestVersion(selected) > 0 ? qv('qv_update') : qv('qv_save')}
                     </button>
                   </div>
                 </div>
@@ -912,7 +974,7 @@ const WebsiteQuotesPage = () => {
                       className="input h-9 w-full text-sm"
                     />
                   </label>
-                  {calculated[selected.id] && Number(offerForm.amount || calculated[selected.id].net) !== Number(calculated[selected.id].net) && (
+                  {offerBaseAmount(selected) !== null && Number(offerForm.amount || offerBaseAmount(selected)) !== Number(offerBaseAmount(selected)) && (
                     <label className="block">
                       <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">{qv('qv_adjust_reason')}</span>
                       <input
@@ -923,7 +985,7 @@ const WebsiteQuotesPage = () => {
                     </label>
                   )}
                 </div>
-                {!calculated[selected.id] && (
+                {offerBaseAmount(selected) === null && (
                   <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-400">
                     {qv('qv_calc_required')}
                   </p>
@@ -958,7 +1020,6 @@ const WebsiteQuotesPage = () => {
                             </span>
                           </div>
                           <div className="mt-0.5 truncate text-[10px] text-text-secondary">
-                            {row.quoteNumber ? `${row.quoteNumber} · ` : ''}
                             {qv('qv_valid_until')} {formatIsoDay(row.validUntil)}
                             {row.createdByName ? ` · ${row.createdByName}` : ''}
                           </div>

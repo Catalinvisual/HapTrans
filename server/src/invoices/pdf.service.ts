@@ -69,7 +69,7 @@ export class PdfService implements OnModuleDestroy {
     }
   }
 
-  async generatePdfFromHtml(html: string): Promise<Buffer> {
+  async generatePdfFromHtml(html: string, options: { landscape?: boolean } = {}): Promise<Buffer> {
     let page: any = null;
     try {
       const browser = await this.getBrowser();
@@ -101,6 +101,7 @@ export class PdfService implements OnModuleDestroy {
       // Generate PDF buffer
       const pdfBuffer = await page.pdf({
         format: 'A4',
+        landscape: options.landscape === true,
         printBackground: true,
         margin: { top: '0', right: '0', bottom: '0', left: '0' }
       });

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Res, Req, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Put, Body, Patch, Param, Res, Req, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { QuotesService } from './quotes.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
@@ -116,6 +116,19 @@ export class QuotesController {
     return this.quotesService.createVersion(id, body, req.user);
   }
 
+  /** Edits the latest draft in place; an accepted version stays frozen. */
+  @UseGuards(JwtAuthGuard)
+  @Put(':id/versions/:version')
+  async updateVersion(
+    @Param('id') id: string,
+    @Param('version') version: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
+    return this.quotesService.updateVersion(id, Number(version), body, req.user);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post(':id/versions/:version/accept')
   async acceptVersion(@Param('id') id: string, @Param('version') version: string, @Req() req: any) {
@@ -130,7 +143,9 @@ export class QuotesController {
     await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     const html = await this.quotesService.versionHtml(id, Number(version));
     const fileName = await this.quotesService.versionFileName(id, Number(version));
-    const buffer = await this.pdfService.generatePdfFromHtml(html);
+    // The commercial offer is printed in landscape: the route, cargo and price
+    // fit side by side on one page.
+    const buffer = await this.pdfService.generatePdfFromHtml(html, { landscape: true });
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${fileName}"`,

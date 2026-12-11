@@ -5,6 +5,7 @@ import api from '../lib/api';
 import { Plus, Trash2, Edit2, Upload, FileText, Loader2, Image as ImageIcon, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import CustomSelect from '../components/CustomSelect';
+import { currencySelectOptions } from '../lib/currencyOptions';
 import DateField from '../components/dashboard/DateField';
 import Pagination from '../components/Pagination';
 import { useShortcuts } from '../hooks/useShortcuts';
@@ -304,19 +305,7 @@ export default function ExpensesPage() {
                 <CustomSelect value={form.currency} onChange={val => setForm({
               ...form,
               currency: val
-            })} options={[{
-              value: 'EUR',
-              label: '€'
-            }, {
-              value: 'USD',
-              label: 'USD'
-            }, {
-              value: 'RON',
-              label: 'RON'
-            }, {
-              value: 'GBP',
-              label: 'GBP'
-            }]} />
+            })} options={currencySelectOptions()} />
               </div>
             </div>
 

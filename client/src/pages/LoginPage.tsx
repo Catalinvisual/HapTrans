@@ -39,7 +39,10 @@ export default function LoginPage() {
         password,
       });
       setAuth(data.user, data.access_token, data.refresh_token, data.refresh_token_expires_at);
-      toast.success(`${t('welcomeUser')}${data.user.name}!`);
+      // The greeting and the name always get a space between them, even when a
+      // translation ends without punctuation ("Welkom" + "Catalin" was glued).
+      const greeting = String(t('welcomeUser')).trim();
+      toast.success(`${greeting.endsWith(',') ? greeting : `${greeting},`} ${data.user.name}!`);
       navigate('/dashboard');
     } catch (err: any) {
       console.error('Login error:', err);

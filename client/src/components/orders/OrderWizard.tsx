@@ -20,6 +20,7 @@ import { moveFieldFocus } from '../../lib/fieldNavigation';
 import AdvanceStopAction from '../trips/AdvanceStopAction';
 import { normalizeTransportType } from '../../lib/transportType';
 import { COST_ESTIMATE, MISSING_FIELDS, translateMissing, useCompactT } from '../../lib/financeExtraI18n';
+import { currencyPlainOptions } from '../../lib/currencyOptions';
 export interface OrderWizardPrefill {
   pickupAddress?: string;
   deliveryAddress?: string;
@@ -1267,16 +1268,8 @@ export default function OrderWizard({
   }];
   // Same shape as the currency list in the client drawer: code plus symbol, so
   // every option reads the same instead of "€", "$ USD" and "RON".
-  const currencyOptions: SelectOpt[] = [{
-    value: 'EUR',
-    label: 'EUR (€)'
-  }, {
-    value: 'USD',
-    label: 'USD ($)'
-  }, {
-    value: 'RON',
-    label: 'RON (lei)'
-  }];
+  // One list for every currency field in the TMS.
+  const currencyOptions: SelectOpt[] = currencyPlainOptions();
   const unitOptions: SelectOpt[] = [{
     value: 'pallet',
     label: t('unit_pallets', 'Pallets')

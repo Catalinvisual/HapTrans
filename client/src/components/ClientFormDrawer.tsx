@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import DetailDrawer from './ui/DetailDrawer';
 import AddressAutocomplete from './AddressAutocomplete';
 import CustomSelect from './CustomSelect';
+import { currencySelectOptions } from '../lib/currencyOptions';
 
 // Every field the client profile shows later can already be entered here, so a
 // client is created with its real payment terms instead of database defaults.
@@ -144,7 +145,7 @@ export default function ClientFormDrawer({
         </div>
         <div>
           <label className="label font-semibold">{t('defaultCurrency', 'Default currency')}</label>
-          <CustomSelect value={form.currency || 'EUR'} onChange={val => setForm({ ...form, currency: val })} options={[{ value: 'EUR', label: 'EUR (€)' }, { value: 'RON', label: 'RON (lei)' }, { value: 'USD', label: 'USD ($)' }, { value: 'GBP', label: 'GBP (£)' }]} />
+          <CustomSelect value={form.currency || 'EUR'} onChange={val => setForm({ ...form, currency: val })} options={currencySelectOptions()} />
         </div>
         <div className="md:col-span-2">
           <label className="label font-semibold">{t('preferredInvoiceLanguage', 'Preferred invoice language')}</label>

@@ -429,7 +429,9 @@ export class QuotesService {
       `SELECT id, version, "quoteNumber", "totalAmount"::float AS "totalAmount",
               "netAmount"::float AS "netAmount", "vatAmount"::float AS "vatAmount",
               "grossAmount"::float AS "grossAmount", "vatTreatment", "rulesVersion",
-              language, currency, "validUntil", status, "createdByName", "createdAt"
+              language, currency, "validUntil", status, "createdByName", "createdAt",
+              snapshot->'services' AS services,
+              snapshot->'price'->>'vatCountry' AS "vatCountry"
        FROM quote_versions WHERE "quoteRequestId" = $1 ORDER BY version DESC`,
       [id],
     );
@@ -451,7 +453,30 @@ export class QuotesService {
     const [{ max }] = await this.dataSource.query(
       `SELECT COALESCE(MAX(version), 0)::int AS max FROM quote_versions WHERE "quoteRequestId" = $1`, [id],
     );
-    const version = Number(max) + 1;
+    return this.saveVersion(quote, Number(max) + 1, body, user, false);
+  }
+
+  /**
+   * Edits the latest draft version in place. A dispatcher can change the price
+   * or the terms of the existing offer and print a new PDF without piling up
+   * revisions. An accepted version is history and is never rewritten.
+   */
+  async updateVersion(id: string, version: number, body: any, user?: any) {
+    const quote = await this.repo.findOne({ where: { id } });
+    if (!quote) throw new NotFoundException('Quote not found');
+
+    const rows: any[] = await this.dataSource.query(
+      `SELECT status FROM quote_versions WHERE "quoteRequestId" = $1 AND version = $2`,
+      [id, version],
+    );
+    if (!rows.length) throw new NotFoundException('Quote version not found');
+    if (String(rows[0].status) !== 'draft') throw new BadRequestException('quote_version_locked');
+
+    return this.saveVersion(quote, version, body, user, true);
+  }
+
+  private async saveVersion(quote: QuoteRequest, version: number, body: any, user: any, update: boolean) {
+    const id = quote.id;
     const issuedAt = body?.issuedAt ? new Date(body.issuedAt) : new Date();
     const currency = String(body?.currency || 'EUR').toUpperCase();
 
@@ -578,6 +603,26 @@ export class QuotesService {
       terms: body?.terms ?? null,
       createdBy: { id: user?.id ?? null, name: user?.name || user?.email || null },
     });
+
+    if (update) {
+      const rows = await this.dataSource.query(
+        `UPDATE quote_versions SET
+           "quoteNumber" = $3, "totalAmount" = $4, "netAmount" = $5, "vatAmount" = $6,
+           "grossAmount" = $7, "vatRate" = $8, "vatTreatment" = $9, "rulesVersion" = $10,
+           language = $11, currency = $12, "validUntil" = $13::date, snapshot = $14::jsonb,
+           "createdBy" = $15, "createdByName" = $16
+         WHERE "quoteRequestId" = $1 AND version = $2
+         RETURNING *`,
+        [
+          id, version, quoteNumber, net, net,
+          snapshot.price.vat, snapshot.price.gross, snapshot.price.vatRate,
+          vatTreatment, snapshot.pricing.rulesVersion, language, currency,
+          body?.validUntil || null, JSON.stringify(snapshot),
+          user?.id || null, user?.name || user?.email || null,
+        ],
+      );
+      return rows[0];
+    }
 
     const rows = await this.dataSource.query(
       `INSERT INTO quote_versions

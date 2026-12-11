@@ -114,6 +114,36 @@ describe('QuotesService offer versions', () => {
       expect(snapshot.internal.createdBy).toBe('Dispatcher');
     });
 
+    it('edits the latest draft in place instead of creating a revision', async () => {
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes('SELECT status FROM quote_versions')) return [{ status: 'draft' }];
+        if (sql.includes('UPDATE quote_versions SET')) return [{ id: 'v-1', version: 1 }];
+        if (sql.includes('INSERT INTO quote_versions')) return [{ id: 'v-2', version: 2 }];
+        return [];
+      });
+
+      const row = await service.updateVersion('q-1', 1, {
+        price: { net: 2100 },
+        pricing: { rulesVersion: 'rules-v1' },
+      }, { id: 'u-1', name: 'Dispatcher' });
+
+      expect(row.version).toBe(1);
+      expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO quote_versions'))).toBe(false);
+      expect(query.mock.calls.some(([sql]) => String(sql).includes('UPDATE quote_versions SET'))).toBe(true);
+    });
+
+    it('refuses to rewrite an accepted version', async () => {
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes('SELECT status FROM quote_versions')) return [{ status: 'accepted' }];
+        return [];
+      });
+
+      await expect(service.updateVersion('q-1', 1, {
+        price: { net: 2100 },
+        pricing: { rulesVersion: 'rules-v1' },
+      })).rejects.toThrow('quote_version_locked');
+    });
+
     it('keeps the rule version and pricing settings with the offer', async () => {
       await service.createVersion('q-1', {
         price: { net: 2000 },
@@ -483,7 +513,10 @@ describe('QuotesService offer versions', () => {
       const html = await service.versionHtml('q-1', 1);
 
       expect(html).toContain('Old SRL');
-      expect(html).toContain('VAT - to be determined');
+      // An undetermined VAT is explained in words; the amount line is not
+      // printed as "N/A".
+      expect(html).toContain('Total (VAT excluded)');
+      expect(html).not.toContain('>N/A<');
       expect(html).toContain('1500.00 EUR');
     });
 

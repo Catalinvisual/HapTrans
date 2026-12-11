@@ -8,10 +8,10 @@ import CustomSelect from '../CustomSelect';
 import { fmtMoney, fmtNumber } from '../../lib/format';
 import { FinanceCard, Metric, PanelState, type FinancePanelProps } from './shared';
 import { MISSING_FIELDS, RATES, translateMissing, useCompactT } from '../../lib/financeExtraI18n';
+import { currencySelectOptions } from '../../lib/currencyOptions';
 
 const input = 'w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-[12px] text-text outline-none focus:border-primary/50';
 const btn = 'rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50';
-const CURRENCIES = ['EUR', 'RON', 'USD', 'GBP', 'PLN', 'HUF'];
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -253,11 +253,11 @@ export default function RatesPanel({ from: _from, to: _to }: FinancePanelProps) 
         <div className="grid gap-3 border-b border-border/60 p-4 sm:grid-cols-3 lg:grid-cols-6">
           <label className="text-[11px] font-bold text-text-secondary">{tc('base')}
             <CustomSelect value={fx.base} onChange={val => setFx({ ...fx, base: val })}
-              options={CURRENCIES.map(c => ({ value: c, label: c }))} />
+              options={currencySelectOptions()} />
           </label>
           <label className="text-[11px] font-bold text-text-secondary">{tc('quote_currency')}
             <CustomSelect value={fx.quote} onChange={val => setFx({ ...fx, quote: val })}
-              options={CURRENCIES.map(c => ({ value: c, label: c }))} />
+              options={currencySelectOptions()} />
           </label>
           <label className="text-[11px] font-bold text-text-secondary">{tc('fx_rate')}
             <input className={input} type="number" step="0.000001" value={fx.rate}
@@ -295,11 +295,11 @@ export default function RatesPanel({ from: _from, to: _to }: FinancePanelProps) 
         <div className="grid gap-3 border-t border-border/60 p-4 sm:grid-cols-2 lg:grid-cols-6">
           <label className="text-[11px] font-bold text-text-secondary">{tc('base')}
             <CustomSelect value={convert.from} onChange={val => setConvert({ ...convert, from: val })}
-              options={CURRENCIES.map(c => ({ value: c, label: c }))} />
+              options={currencySelectOptions()} />
           </label>
           <label className="text-[11px] font-bold text-text-secondary">{tc('quote_currency')}
             <CustomSelect value={convert.to} onChange={val => setConvert({ ...convert, to: val })}
-              options={CURRENCIES.map(c => ({ value: c, label: c }))} />
+              options={currencySelectOptions()} />
           </label>
           <label className="text-[11px] font-bold text-text-secondary">{tc('amount')}
             <input className={input} type="number" step="0.01" value={convert.amount}
@@ -361,7 +361,7 @@ export default function RatesPanel({ from: _from, to: _to }: FinancePanelProps) 
           </label>
           <label className="text-[11px] font-bold text-text-secondary">{tc('currency')}
             <CustomSelect value={toll.currency} onChange={val => setToll({ ...toll, currency: val })}
-              options={CURRENCIES.map(c => ({ value: c, label: c }))} />
+              options={currencySelectOptions()} />
           </label>
           <label className="text-[11px] font-bold text-text-secondary">{tc('amount_per_km')}
             <input className={input} type="number" step="0.0001" value={toll.amountPerKm}
