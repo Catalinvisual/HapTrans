@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Body, Patch, Param, Res, Req, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Patch, Param, Res, Req, UseGuards, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { QuotesService } from './quotes.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
@@ -62,6 +62,14 @@ export class QuotesController {
   async updateStatus(@Param('id') id: string, @Body('status') status: string, @Req() req: any) {
     await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
     return this.quotesService.updateStatus(id, status);
+  }
+
+  /** Deletes the offer, all its versions and its replies. */
+  @UseGuards(JwtAuthGuard)
+  @Delete(':id')
+  async remove(@Param('id') id: string, @Req() req: any) {
+    await this.quotesService.assertCompanyAccess(id, req?.user?.companyId ?? null);
+    return this.quotesService.remove(id);
   }
 
   @UseGuards(JwtAuthGuard)

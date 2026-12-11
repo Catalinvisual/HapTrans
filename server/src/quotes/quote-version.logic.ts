@@ -554,12 +554,16 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   const pickup = s.route?.pickup || null;
   const delivery = s.route?.delivery || null;
   const stopBlock = (title: string, stop: SnapshotStop | null) => {
-    const lines = [
+    // The address gets a fixed height so the two dates sit on the same line,
+    // even when one address wraps and the other does not.
+    const place = [
       stop?.name ? `<div class="stop-name">${escapeHtml(stop.name)}</div>` : '',
       stopsLine(stop) ? `<div>${escapeHtml(stopsLine(stop))}</div>` : '',
-      stop?.date ? `<div class="muted">${formatDate(stop.date)}${stop.time ? ` · ${escapeHtml(stop.time)}` : ''}</div>` : '',
-    ].filter(Boolean).join('');
-    return `<td class="stop"><h4>${escapeHtml(title)}</h4>${lines || '<div class="muted">-</div>'}</td>`;
+    ].filter(Boolean).join('') || '<div class="muted">-</div>';
+    const date = stop?.date
+      ? `<div class="muted stop-date">${formatDate(stop.date)}${stop.time ? ` · ${escapeHtml(stop.time)}` : ''}</div>`
+      : '';
+    return `<td class="stop"><h4>${escapeHtml(title)}</h4><div class="stop-body">${place}</div>${date}</td>`;
   };
 
   const cargoRows = [
@@ -619,9 +623,9 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
      the price table and the terms together with no page break to manage. */
   body { zoom: 1; }
   /* Landscape sheet: route and cargo on the left, price and terms on the right. */
-  .doc-columns { display: flex; gap: 5mm; align-items: flex-start; }
-  .doc-col-main { flex: 1 1 58%; min-width: 0; }
-  .doc-col-side { flex: 0 0 40%; min-width: 0; }
+  .doc-columns { display: flex; gap: 8mm; align-items: flex-start; min-height: 95mm; }
+  .doc-col-main { flex: 1 1 56%; min-width: 0; }
+  .doc-col-side { flex: 0 0 41%; min-width: 0; }
   table.page { width: 100%; border-collapse: collapse; }
   table.page > thead { display: table-header-group; }
   table.page > tfoot { display: table-footer-group; }
@@ -657,11 +661,13 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   .two-col { display: flex; gap: 4mm; }
   .two-col > * { flex: 1 1 0; min-width: 0; }
   .kv { width: 100%; border-collapse: collapse; }
-  .kv th { text-align: left; font-weight: 500; color: #667085; padding: .55mm 0; width: 34%; vertical-align: top; }
+  .kv th { text-align: left; font-weight: 500; color: #667085; padding: .55mm 0; width: 27%; vertical-align: top; }
   .kv td { padding: .55mm 0; vertical-align: top; }
   .client-name { font-weight: 700; font-size: 11pt; margin-bottom: 1.5mm; }
   .stop { width: 50%; vertical-align: top; padding: 0 3mm 0 0 !important; }
+  .stop-body { min-height: 12mm; }
   .stop-name { font-weight: 700; }
+  .stop-date { padding-top: 1mm; }
   .muted { color: #667085; }
   table.items { width: 100%; border-collapse: collapse; margin-top: 2mm; }
   table.items thead th {
@@ -675,6 +681,7 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   .right { text-align: right; white-space: nowrap; }
   table.totals { width: 100%; border-collapse: collapse; margin-top: 3mm; }
   table.totals td { padding: 1.4mm 0; white-space: nowrap; }
+  table.totals tr:first-child td { border-top: 1px solid #eaecf0; padding-top: 2.5mm; }
   table.totals td.label { padding-right: 4mm; }
   table.totals td.label { color: #475467; }
   table.totals tr.grand td { background: #172033; color: #ffffff; font-size: 12pt; font-weight: 800; padding: 2mm 3mm; }
@@ -682,8 +689,9 @@ export function quoteSnapshotHtml(snapshot: QuoteVersionSnapshot, options: Quote
   table.totals tr.grand td:first-child { border-top-left-radius: 2mm; border-bottom-left-radius: 2mm; }
   table.totals tr.grand td:last-child { border-top-right-radius: 2mm; border-bottom-right-radius: 2mm; }
   .vat-note { font-size: 8pt; color: #667085; margin-top: 1.5mm; }
-  ul.terms { margin: 2mm 0 0; padding-left: 4.5mm; }
-  ul.terms li { margin-bottom: 1.4mm; }
+  ul.terms { margin: 2mm 0 0; padding-left: 5mm; }
+  ul.terms li { margin-bottom: 1.6mm; padding-left: 1.5mm; }
+  ul.terms li b { color: #344054; }
   .doc-footer { padding: 3mm 14mm 6mm; border-top: 2px solid #ff5a00; margin-top: 4mm; font-size: 7.5pt; color: #667085; }
   .doc-footer .thanks { font-weight: 700; color: #172033; font-size: 9pt; margin-bottom: 1mm; }
   tr, td, th { page-break-inside: avoid; }

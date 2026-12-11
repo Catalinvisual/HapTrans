@@ -214,7 +214,7 @@ export const QUOTE_VERSIONS: CompactTable = {
   qv_title: ['Versiuni de ofertă', 'Offer versions', 'Offerteversies', 'Angebotsversionen', 'Versions de l’offre', 'Versiones de la oferta', 'Wersje oferty'],
   qv_hint: ['Fiecare versiune îngheață calculul din momentul trimiterii; editarea ofertei nu rescrie istoricul.', 'Each version freezes the calculation as sent; editing the quote never rewrites history.', 'Elke versie bevriest de berekening zoals verzonden; de offerte aanpassen herschrijft de historie niet.', 'Jede Version friert die Berechnung beim Versand ein; eine Änderung überschreibt die Historie nicht.', 'Chaque version fige le calcul envoyé ; modifier l’offre ne réécrit pas l’historique.', 'Cada versión congela el cálculo enviado; editar la oferta no reescribe el historial.', 'Każda wersja zamraża kalkulację z chwili wysłania; edycja oferty nie przepisuje historii.'],
   qv_new: ['Versiune nouă', 'New version', 'Nieuwe versie', 'Neue Version', 'Nouvelle version', 'Nueva versión', 'Nowa wersja'],
-  qv_save: ['Generează oferta', 'Generate offer', 'Offerte genereren', 'Angebot erzeugen', 'Générer l’offre', 'Generar oferta', 'Wygeneruj ofertę'],
+  qv_save: ['Salvează oferta', 'Save offer', 'Offerte opslaan', 'Angebot speichern', 'Enregistrer l’offre', 'Guardar la oferta', 'Zapisz ofertę'],
   qv_update: ['Salvează modificările', 'Save changes', 'Wijzigingen opslaan', 'Änderungen speichern', 'Enregistrer les modifications', 'Guardar cambios', 'Zapisz zmiany'],
   qv_updated: ['Oferta actualizată', 'Offer updated', 'Offerte bijgewerkt', 'Angebot aktualisiert', 'Offre mise à jour', 'Oferta actualizada', 'Oferta zaktualizowana'],
   qv_version: ['Versiune', 'Version', 'Versie', 'Version', 'Version', 'Versión', 'Wersja'],

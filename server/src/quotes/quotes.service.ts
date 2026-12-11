@@ -152,6 +152,19 @@ export class QuotesService {
     return saved;
   }
 
+  /**
+   * Deletes one offer with everything that belongs to it. The dispatcher asks
+   * for this on purpose; there is no soft delete, so the caller confirms first.
+   */
+  async remove(id: string) {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query(`DELETE FROM quote_versions WHERE "quoteRequestId" = $1`, [id]);
+      await manager.query(`DELETE FROM quote_replies WHERE "quoteRequestId" = $1`, [id]);
+      await manager.query(`DELETE FROM quote_requests WHERE id = $1`, [id]);
+      return { deleted: true, id };
+    });
+  }
+
   async updateStatus(id: string, status: any) {
     await this.repo.update(id, { status });
     return this.repo.findOne({ where: { id }, relations: ['replies'] });

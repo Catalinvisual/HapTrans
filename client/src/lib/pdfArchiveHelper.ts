@@ -9,6 +9,8 @@ export interface ArchiveAndDownloadOptions {
   sourceId?: string;
   sourceReference?: string;
   downloadLocally?: boolean;
+  /** Background archiving: no loading/success/pending toast, only real errors. */
+  quiet?: boolean;
 }
 
 const activeOperations = new Set<string>();
@@ -99,11 +101,13 @@ export async function archiveAndDownloadPdf(opts: ArchiveAndDownloadOptions): Pr
   }
 
   activeOperations.add(opKey);
-  const toastId = toast.loading(
-    i18n.t('archivingToNasLoading', {
-      defaultValue: 'Se generează PDF-ul...',
-    })
-  );
+  const toastId = opts.quiet
+    ? undefined
+    : toast.loading(
+      i18n.t('archivingToNasLoading', {
+        defaultValue: 'Se generează PDF-ul...',
+      })
+    );
 
   try {
     const formData = new FormData();
@@ -124,13 +128,15 @@ export async function archiveAndDownloadPdf(opts: ArchiveAndDownloadOptions): Pr
     const finalName = data.filename || opts.defaultFilename;
 
     if (data.status === 'archived') {
-      toast.success(
-        i18n.t('archivingToNasSuccess', {
-          defaultValue: 'PDF salvat în HC-PDF: {{filename}}',
-          filename: finalName,
-        }),
-        { id: toastId }
-      );
+      if (!opts.quiet) {
+        toast.success(
+          i18n.t('archivingToNasSuccess', {
+            defaultValue: 'PDF salvat în HC-PDF: {{filename}}',
+            filename: finalName,
+          }),
+          { id: toastId }
+        );
+      }
     } else if (data.status === 'failed') {
       const sanitized = mapServerError(data.error || 'NAS write rejected');
       toast.error(
@@ -141,14 +147,19 @@ export async function archiveAndDownloadPdf(opts: ArchiveAndDownloadOptions): Pr
         { id: toastId }
       );
     } else {
-      // Pending after timeout: queued on server and pending confirmation on NAS
-      toast(
-        i18n.t('archivingToNasPending', {
-          defaultValue: 'PDF trimis către HC-PDF: {{filename}}',
-          filename: finalName,
-        }),
-        { id: toastId, icon: '⏳' }
-      );
+      // Pending after timeout: queued on the server until the NAS worker picks
+      // it up. Never claim that the file is already in HC-PDF.
+      if (!opts.quiet) {
+        toast(
+          i18n.t('archivingToNasPending', {
+            defaultValue: 'PDF trimis către HC-PDF: {{filename}}',
+            filename: finalName,
+          }),
+          { id: toastId, icon: '⏳' }
+        );
+      } else if (typeof console !== 'undefined') {
+        console.warn('[HC-PDF] PDF queued, waiting for the NAS worker:', finalName);
+      }
     }
 
     // Only initiate local browser download if explicitly requested by caller

@@ -17,9 +17,11 @@ import {
   MapPin,
   Package,
   Paperclip,
+  Pencil,
   Phone,
   Plus,
   Search,
+  Trash2,
   Truck,
   UserRound,
   X,
@@ -35,6 +37,7 @@ import PalletIcon from '../components/icons/PalletIcon';
 import WeightKgIcon from '../components/icons/WeightKgIcon';
 import QuoteRequestModal from '../components/QuoteRequestModal';
 import { archiveAndDownloadPdf, triggerBrowserDownload } from '../lib/pdfArchiveHelper';
+import { useConfirm } from '../components/SaveConfirmProvider';
 import { currencySelectOptions } from '../lib/currencyOptions';
 
 interface QuoteReply {
@@ -180,6 +183,7 @@ const WebsiteQuotesPage = () => {
   const qp = useQuotesPageT();
   const tQuote = useQuoteRequestT();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const lang = (i18n.language || 'ro').substring(0, 2).toLowerCase();
 
   const [quotes, setQuotes] = useState<QuoteRequest[]>([]);
@@ -453,18 +457,18 @@ const WebsiteQuotesPage = () => {
       const named = /filename="?([^";]+)"?/.exec(disposition)?.[1];
       const row = offerOf(quote).find((item) => Number(item.version) === version);
       const defaultFilename = named || `Oferta - ${row?.quoteNumber || quote.id.slice(0, 8)}.pdf`;
-      // The offer goes straight into the HC-PDF shared folder. No browser save
-      // dialog: the NAS file is the deliverable, the button reports its name.
-      const result = await archiveAndDownloadPdf({
+      // Download first: the browser gets the file at once, without waiting for
+      // the NAS. Archiving then runs in the background, without toasts that
+      // pretend the file is already in HC-PDF.
+      triggerBrowserDownload(blob, defaultFilename);
+      void archiveAndDownloadPdf({
         pdfBlob: blob,
         defaultFilename,
         sourceType: 'quote',
         sourceId: `${quote.id}-v${version}`,
         sourceReference: row?.quoteNumber || quote.companyName || quote.id,
+        quiet: true,
       });
-      // Never lose the document: only when the NAS write fails, fall back to the
-      // browser download.
-      if (result.status === 'failed') triggerBrowserDownload(blob, defaultFilename);
     } catch (error) {
       console.error('Failed to download quote version', error);
       toast.error(qv('qv_error'));
@@ -506,6 +510,27 @@ const WebsiteQuotesPage = () => {
       void fetchQuotes();
     } catch (error) {
       console.error('Failed to update quote status', error);
+      toast.error(qv('qv_error'));
+    }
+  };
+
+  const deleteQuote = async (quote: QuoteRequest) => {
+    const ok = await confirm({
+      title: qp('delete_offer'),
+      message: `${quoteNumberOf(quote) ? `${quoteNumberOf(quote)} · ` : ''}${qp('delete_offer_msg')}`,
+      confirmText: qp('delete_offer'),
+      type: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/quotes/${quote.id}`);
+      toast.success(qp('delete_offer_done'));
+      setSelectedId(null);
+      prefilledQuote.current = null;
+      setOfferForm({ ...EMPTY_OFFER_FORM });
+      await fetchQuotes();
+    } catch (error) {
+      console.error('Failed to delete quote', error);
       toast.error(qv('qv_error'));
     }
   };
@@ -719,7 +744,21 @@ const WebsiteQuotesPage = () => {
                     </span>
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={goToPricing}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary/15"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> {qp('edit_offer')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteQuote(selected)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-600 hover:bg-rose-500/15 dark:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> {qp('delete_offer')}
+                  </button>
                   <div className="w-40">
                     <CustomSelect
                       size="sm"
