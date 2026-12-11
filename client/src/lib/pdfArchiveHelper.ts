@@ -11,6 +11,8 @@ export interface ArchiveAndDownloadOptions {
   downloadLocally?: boolean;
   /** Background archiving: no loading/success/pending toast, only real errors. */
   quiet?: boolean;
+  /** Do not wait up to 12s in the request; return the queued job at once. */
+  waitForConfirmation?: boolean;
 }
 
 const activeOperations = new Set<string>();
@@ -87,6 +89,7 @@ export async function archiveAndDownloadPdf(opts: ArchiveAndDownloadOptions): Pr
   success: boolean;
   status: 'archived' | 'pending' | 'failed';
   filename: string;
+  operationId?: string;
 }> {
   const opKey = `${opts.sourceType}_${opts.sourceId || opts.sourceReference || opts.defaultFilename}`;
 
@@ -116,6 +119,7 @@ export async function archiveAndDownloadPdf(opts: ArchiveAndDownloadOptions): Pr
     if (opts.sourceId) formData.append('sourceId', opts.sourceId);
     if (opts.sourceReference) formData.append('sourceReference', opts.sourceReference);
     formData.append('filename', opts.defaultFilename);
+    if (opts.waitForConfirmation === false) formData.append('wait', 'false');
 
     const res = await api.post('/archiving/upload-and-archive', formData, {
       headers: {
@@ -171,6 +175,7 @@ export async function archiveAndDownloadPdf(opts: ArchiveAndDownloadOptions): Pr
       success: data.status === 'archived',
       status: data.status || 'pending',
       filename: finalName,
+      operationId: data.operationId,
     };
   } catch (err: any) {
     const sanitized = mapServerError(err);

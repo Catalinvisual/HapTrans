@@ -29,6 +29,11 @@ export class ArchivePdfDto {
   @IsOptional()
   @MaxLength(255)
   targetFilename?: string;
+
+  /** `false` returns the queued job at once instead of waiting 12s for the NAS. */
+  @IsString()
+  @IsOptional()
+  wait?: string;
 }
 
 export class AckArchiveJobDto {

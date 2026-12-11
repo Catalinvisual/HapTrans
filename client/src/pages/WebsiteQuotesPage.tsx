@@ -36,7 +36,7 @@ import Pagination from '../components/Pagination';
 import PalletIcon from '../components/icons/PalletIcon';
 import WeightKgIcon from '../components/icons/WeightKgIcon';
 import QuoteRequestModal from '../components/QuoteRequestModal';
-import { archiveAndDownloadPdf, triggerBrowserDownload } from '../lib/pdfArchiveHelper';
+import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { useConfirm } from '../components/SaveConfirmProvider';
 import { currencySelectOptions } from '../lib/currencyOptions';
 
@@ -203,6 +203,9 @@ const WebsiteQuotesPage = () => {
   const [calcBusy, setCalcBusy] = useState<string | null>(null);
   const [versionBusy, setVersionBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
+  // Result of the last HC-PDF save, shown under the buttons instead of a
+  // toast that claims success before the NAS has written the file.
+  const [archiveNote, setArchiveNote] = useState<Record<string, { state: 'saving' | 'archived' | 'pending' | 'failed'; file?: string }>>({});
   // The first loaded offer is opened once; a manual "back" is never overridden.
   const didAutoOpen = useRef(false);
   // The offer form is filled from the latest version once per quote, so an
@@ -446,6 +449,26 @@ const WebsiteQuotesPage = () => {
     return new Blob([res.data], { type: 'application/pdf' });
   };
 
+  /** Watches one queued archive job until the NAS worker confirms it. */
+  const pollArchiveNote = async (key: string, operationId: string, file: string) => {
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      try {
+        const { data } = await api.get(`/archiving/status/${operationId}`);
+        if (data?.status === 'archived') {
+          setArchiveNote((prev) => ({ ...prev, [key]: { state: 'archived', file: data.filename || file } }));
+          return;
+        }
+        if (data?.status === 'failed') {
+          setArchiveNote((prev) => ({ ...prev, [key]: { state: 'failed', file: data.filename || file } }));
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+  };
+
   const downloadVersion = async (quote: QuoteRequest, version: number) => {
     setPdfBusy(`${quote.id}-${version}`);
     try {
@@ -457,18 +480,26 @@ const WebsiteQuotesPage = () => {
       const named = /filename="?([^";]+)"?/.exec(disposition)?.[1];
       const row = offerOf(quote).find((item) => Number(item.version) === version);
       const defaultFilename = named || `Oferta - ${row?.quoteNumber || quote.id.slice(0, 8)}.pdf`;
-      // Download first: the browser gets the file at once, without waiting for
-      // the NAS. Archiving then runs in the background, without toasts that
-      // pretend the file is already in HC-PDF.
-      triggerBrowserDownload(blob, defaultFilename);
-      void archiveAndDownloadPdf({
+      const noteKey = `${quote.id}-${version}`;
+      setArchiveNote((prev) => ({ ...prev, [noteKey]: { state: 'saving', file: defaultFilename } }));
+      // No browser download and no save dialog: the offer is written straight
+      // into HC-PDF, like the client, order and trip PDFs.
+      const result = await archiveAndDownloadPdf({
         pdfBlob: blob,
         defaultFilename,
         sourceType: 'quote',
-        sourceId: `${quote.id}-v${version}`,
+        sourceId: noteKey,
         sourceReference: row?.quoteNumber || quote.companyName || quote.id,
         quiet: true,
+        waitForConfirmation: false,
       });
+      setArchiveNote((prev) => ({
+        ...prev,
+        [noteKey]: { state: result.status === 'archived' ? 'archived' : result.status === 'failed' ? 'failed' : 'pending', file: result.filename || defaultFilename },
+      }));
+      if (result.status === 'pending' && result.operationId) {
+        void pollArchiveNote(noteKey, result.operationId, result.filename || defaultFilename);
+      }
     } catch (error) {
       console.error('Failed to download quote version', error);
       toast.error(qv('qv_error'));
@@ -925,6 +956,29 @@ const WebsiteQuotesPage = () => {
                       <span className="text-[11px] font-semibold text-text-secondary">{qp('pdf_need_version')}</span>
                     </>
                   )}
+                  {(() => {
+                    const note = archiveNote[`${selected.id}-${latestVersion(selected)}`];
+                    if (!note || latestVersion(selected) === 0) return null;
+                    const tone = note.state === 'archived'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                      : note.state === 'failed'
+                        ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                        : note.state === 'pending'
+                          ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-400'
+                          : 'border-border bg-surface text-text-secondary';
+                    return (
+                      <div className={`basis-full rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${tone}`}>
+                        {note.state === 'saving' && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {qp('pdf_saving')}
+                          </span>
+                        )}
+                        {note.state === 'archived' && `${qp('pdf_saved')}: ${note.file || ''}`}
+                        {note.state === 'pending' && qp('pdf_queued')}
+                        {note.state === 'failed' && qp('pdf_failed')}
+                      </div>
+                    );
+                  })()}
                 </div>
               </section>
 

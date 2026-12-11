@@ -53,7 +53,10 @@ export class PdfArchivingController {
       companyId: req.user?.companyId,
     };
 
-    return this.service.archiveAndWait(buffer, meta, 12000);
+    // Callers that poll the status themselves (the quote page) do not wait in
+    // the request: the job is staged and returned as pending at once.
+    const wait = body.wait === 'false' || (body.wait as any) === false ? 0 : 12000;
+    return this.service.archiveAndWait(buffer, meta, wait);
   }
 
   /**
