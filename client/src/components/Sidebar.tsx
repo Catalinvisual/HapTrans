@@ -11,6 +11,9 @@ interface SidebarProps {
   onClose: () => void;
 }
 
+/** Menu labels always start with a capital letter, in every language. */
+const capitalizeLabel = (text: string) => (text ? text.charAt(0).toLocaleUpperCase() + text.slice(1) : text);
+
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { t } = useTranslation();
   const { user } = useAuthStore();
@@ -86,7 +89,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
                   <item.icon className={`w-5 h-5 flex-shrink-0 transition-transform duration-300 ${isActive ? 'scale-110 text-white' : 'group-hover:scale-110'}`} strokeWidth={isActive ? 2.5 : 2} />
                   {!isCollapsed && (
                     <span className={`truncate text-sm capitalize transition-colors ${isActive ? 'text-white' : ''}`}>
-                      {item.labelKey ? t(item.labelKey, 'Payroll & Settlements') : t(item.key)}
+                      {capitalizeLabel(item.labelKey ? t(item.labelKey, 'Payroll & Settlements') : t(item.key))}
                     </span>
                   )}
                 </>

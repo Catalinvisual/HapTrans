@@ -41,6 +41,7 @@ import { useConfirm } from '../components/SaveConfirmProvider';
 import CollabHint from '../components/collab/CollabHint';
 import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import { currencySelectOptions } from '../lib/currencyOptions';
+import { newQuotesStore } from '../lib/newQuotesStore';
 
 interface QuoteReply {
   id: string;
@@ -180,7 +181,7 @@ function SectionCard({
 }
 
 const WebsiteQuotesPage = () => {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation();
   const qv = useCompactT(QUOTE_VERSIONS);
   const qp = useQuotesPageT();
   const tQuote = useQuoteRequestT();
@@ -210,8 +211,7 @@ const WebsiteQuotesPage = () => {
   // Result of the last HC-PDF save, shown under the buttons instead of a
   // toast that claims success before the NAS has written the file.
   const [archiveNote, setArchiveNote] = useState<Record<string, { state: 'saving' | 'archived' | 'pending' | 'failed'; file?: string }>>({});
-  // The first loaded offer is opened once; a manual "back" is never overridden.
-  const didAutoOpen = useRef(false);
+
   // The offer form is filled from the latest version once per quote, so an
   // existing offer can be corrected instead of typed again from scratch.
   const prefilledQuote = useRef<string | null>(null);
@@ -231,15 +231,9 @@ const WebsiteQuotesPage = () => {
       const { data } = await api.get('/quotes');
       const list: QuoteRequest[] = Array.isArray(data) ? data : [];
       setQuotes(list);
-      // Open the first offer once, so its price and PDF actions are visible
-      // without an extra click. A manual "back" is never overridden.
-      if (!didAutoOpen.current && list.length > 0) {
-        didAutoOpen.current = true;
-        setSelectedId(list[0].id);
-        void loadVersions(list[0].id);
-      } else if (list.length === 0) {
-        setSelectedId(null);
-      }
+      // The offer sheet is a wizard now, so nothing opens by itself: the list
+      // stays visible until a row is clicked.
+      if (list.length === 0) setSelectedId(null);
     } catch (error) {
       console.error('Failed to fetch quote requests', error);
       setQuotes([]);
@@ -278,6 +272,11 @@ const WebsiteQuotesPage = () => {
     return next;
   }, [quotes]);
 
+  // Offers nobody opened yet: the topbar tab badge counts down as they open.
+  const newCount = counts.new || 0;
+  useEffect(() => {
+    newQuotesStore.set(newCount);
+  }, [newCount]);
   const pageCount = Math.max(1, Math.ceil(filteredQuotes.length / itemsPerPage));
   const safePage = Math.min(currentPage, pageCount);
   const pageQuotes = filteredQuotes.slice((safePage - 1) * itemsPerPage, safePage * itemsPerPage);
@@ -288,11 +287,14 @@ const WebsiteQuotesPage = () => {
   const selectedVersions = selected ? versions[selected.id] : undefined;
 
   const openQuote = (id: string) => {
+    const quote = quotes.find((row) => row.id === id);
     setSelectedId(id);
     setOfferForm({ ...EMPTY_OFFER_FORM });
     setAdjustReason('');
     prefilledQuote.current = null;
     if (!versions[id]) void loadVersions(id);
+    // Opening an unread offer is what marks it as seen, which lowers the badge.
+    if (quote && quote.status === 'new') void updateStatus(id, 'reviewing');
   };
 
   // Fill the price block from the stored offer the first time a quote opens.
@@ -681,9 +683,16 @@ const WebsiteQuotesPage = () => {
         })}
       </div>
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
-        {/* List */}
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        {/* One full-width row per offer */}
+        <div className="hidden items-center gap-4 border-b border-border bg-surface/60 px-4 py-2 text-[10px] font-black uppercase tracking-wider text-text-muted lg:grid lg:grid-cols-[132px_minmax(0,1fr)_minmax(0,1.5fr)_130px_110px_150px]">
+          <span>{qp('offer_no')}</span>
+          <span>{qp('client')}</span>
+          <span>{qp('route')}</span>
+          <span>{qp('cargo')}</span>
+          <span className="text-right">{t('price', 'Price')}</span>
+          <span className="text-right">{t('status', 'Status')}</span>
+        </div>
           {pageQuotes.length === 0 ? (
             <div className="p-8 text-center">
               <Package className="mx-auto mb-2 h-7 w-7 text-text-muted" />
@@ -700,33 +709,31 @@ const WebsiteQuotesPage = () => {
                     key={quote.id}
                     type="button"
                     onClick={() => openQuote(quote.id)}
-                    className={`flex w-full items-stretch gap-3 px-3 py-2.5 text-left transition-colors ${
+                    className={`grid w-full grid-cols-1 items-center gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors lg:grid-cols-[132px_minmax(0,1fr)_minmax(0,1.5fr)_130px_110px_150px] ${
                       active ? 'bg-primary/5' : 'hover:bg-surface'
                     }`}
                   >
-                    <span className={`w-1 shrink-0 rounded-full ${tone(quote.status).bar}`} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-[13px] font-bold text-text">{clientName(quote)}</span>
-                        <span className={`shrink-0 text-[13px] font-black ${total ? 'text-text' : 'text-text-muted'}`}>
-                          {total || '—'}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] text-text-secondary">
-                        <span className="truncate">{quote.loadingLocation}</span>
-                        <ArrowRight className="h-3 w-3 shrink-0 text-text-muted" />
-                        <span className="truncate">{quote.unloadingLocation}</span>
-                      </div>
-                      <div className="mt-1 flex items-center gap-1.5">
-                        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(quote.status).chip}`}>
-                          {statusLabel(quote.status)}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate font-mono text-[11px] font-black tracking-wide text-primary">
-                          {quoteNumberOf(quote)}
-                        </span>
-                        <span className="shrink-0 text-[10px] text-text-muted">{formatDay(quote.createdAt)}</span>
-                      </div>
-                    </div>
+                    <span className="flex min-w-0 items-center gap-2 font-mono text-[12px] font-black tracking-wide text-primary">
+                      <span className={`h-6 w-1 shrink-0 rounded-full ${tone(quote.status).bar}`} />
+                      <span className="truncate">{quoteNumberOf(quote)}</span>
+                    </span>
+                    <span className="truncate text-[13px] font-bold text-text">{clientName(quote)}</span>
+                    <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-text-secondary">
+                      <span className="truncate">{quote.loadingLocation}</span>
+                      <ArrowRight className="h-3 w-3 shrink-0 text-text-muted" />
+                      <span className="truncate">{quote.unloadingLocation}</span>
+                    </span>
+                    <span className="hidden items-center gap-1.5 text-[11px] font-semibold text-text-secondary lg:flex">
+                      <PalletIcon className="h-3 w-3" /> {quote.numberOfPallets || '0'}
+                      <WeightKgIcon className="h-3 w-3" /> {quote.cargoWeightKg || '0'}
+                    </span>
+                    <span className={`text-right text-[13px] font-black tabular-nums ${total ? 'text-text' : 'text-text-muted'}`}>{total || '—'}</span>
+                    <span className="flex items-center justify-end gap-2">
+                      <span className={`inline-flex shrink-0 items-center rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(quote.status).chip}`}>
+                        {statusLabel(quote.status)}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-text-muted">{formatDay(quote.createdAt)}</span>
+                    </span>
                   </button>
                 );
               })}
@@ -741,17 +748,25 @@ const WebsiteQuotesPage = () => {
           />
         </div>
 
-        {/* Detail */}
-        {!selected ? (
-          <div className="flex min-h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 p-8 text-center">
-            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-surface text-text-muted">
-              <FileText className="h-5 w-5" />
-            </div>
-            <p className="text-sm font-bold text-text">{qp('select_quote')}</p>
-            <p className="mt-0.5 max-w-xs text-[11px] text-text-secondary">{qp('select_quote_hint')}</p>
-          </div>
-        ) : (
-          <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+      {/* The offer opens in its own wizard over the list. */}
+      {selected && (
+        <div
+          className="fixed inset-0 z-[300] flex items-start justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-6"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(null); }}
+        >
+          <div
+            className="relative w-full max-w-5xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
+            style={{ animation: 'wizardIn 0.22s cubic-bezier(0.34,1.56,0.64,1)' }}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedId(null)}
+              aria-label={t('close', 'Close')}
+              className="absolute right-3 top-3 z-10 rounded-full border border-border bg-card/90 p-1.5 text-text-secondary shadow-sm transition-colors hover:text-text"
+            >
+              <X className="h-4 w-4" />
+            </button>
             {/* Detail header */}
             <div className="border-b border-border bg-gradient-to-r from-primary/10 via-card to-card px-4 py-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -759,7 +774,7 @@ const WebsiteQuotesPage = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedId(null)}
-                    className="mb-1 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-primary hover:opacity-80 xl:hidden"
+                    className="mb-1 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-text-secondary hover:text-text"
                   >
                     <ArrowLeft className="h-3 w-3" /> {qp('back')}
                   </button>
@@ -1200,8 +1215,8 @@ const WebsiteQuotesPage = () => {
               </div>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <QuoteRequestModal
         isOpen={showNewQuote}

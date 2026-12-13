@@ -332,7 +332,7 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
       <span className="font-semibold text-[12px] whitespace-nowrap">{tr.distanceKm ? fmtKm(tr.distanceKm) : '—'}</span>
     ) },
     { key: 'price', label: t('price', 'Price'), sortable: true, align: 'right', className: 'min-w-[88px]', render: tr => <span className="font-semibold text-[12px] whitespace-nowrap">{fmtMoney(tRevenue(tr))}</span> },
-    { key: 'cost', label: t('cost', 'Cost'), sortable: true, align: 'right', className: 'min-w-[84px]', render: tr => <span className="text-text-secondary text-[12px] whitespace-nowrap">{fmtMoney(tCost(tr) + tExtraCost(tr))}</span> },
+    { key: 'cost', label: t('cost', 'Cost'), sortable: true, align: 'left', className: 'min-w-[84px]', render: tr => <span className="block text-left text-text-secondary text-[12px] whitespace-nowrap">{fmtMoney(tCost(tr) + tExtraCost(tr))}</span> },
     { key: 'status', label: t('status', 'Status'), sortable: true, className: 'min-w-[140px]', render: tr => <StatusBadge type="trip" status={operationalStatusForDisplay(tr)} label={t(operationalStatusKey(tr), operationalStatusForDisplay(tr)) as string} /> },
     { key: 'actions', label: t('actions', 'Actions'), align: 'right', sticky: 'right', width: '110px', render: tr => (
       <div className="flex items-center justify-end gap-0.5">
@@ -374,7 +374,7 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
     <td key="total" colSpan={4} className="px-3 py-2 text-[11px] font-bold uppercase text-text-secondary">{t('total', 'Total')} · {filtered.length} {t('trips', 'trips')}</td>,
     <td key="cargo" className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap"><span className="inline-flex items-center gap-1"><PalletIcon className="w-3.5 h-3.5" />{fmtNumber(totals.pallets)} {t('pallets', 'pal')} / {fmtNumber(Math.round(totals.distance))} km</span></td>,
     <td key="distance" className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">{fmtNumber(Math.round(totals.distance))} km</td>,
-    <td key="cost" className="px-3 py-2 text-right text-xs font-bold text-text-secondary whitespace-nowrap">{fmtMoney(totals.cost)}</td>,
+    <td key="cost" className="px-3 py-2 text-left text-xs font-bold text-text-secondary whitespace-nowrap">{fmtMoney(totals.cost)}</td>,
     <td key="status" className="px-3 py-2"></td>,
     <td key="actions" className="px-3 py-2"></td>
   ];

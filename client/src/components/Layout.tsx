@@ -9,6 +9,7 @@ import { Bell, LogOut, CheckCheck, FileText, MessageSquare, Truck, AlertTriangle
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../lib/api';
+import { newQuotesStore, useNewQuotesCount } from '../lib/newQuotesStore';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { runPageQuickCommand } from '../lib/quickCommand';
 import { stopFieldNavigation } from '../lib/fieldNavigation';
@@ -464,26 +465,50 @@ export default function Layout() {
   const isOrdersPath = location.pathname.startsWith('/orders');
   const isFleetPath = location.pathname === '/fleet';
   const isPayrollPath = location.pathname === '/payroll';
+  // Unread quote requests, shown on the Quote Requests tab in this topbar.
+  const unreadQuotes = useNewQuotesCount();
+  useEffect(() => {
+    if (!canSection(user, 'websiteQuotes', 'orders')) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const { data } = await api.get('/quotes');
+        const list = Array.isArray(data) ? data : [];
+        if (alive) newQuotesStore.set(list.filter((quote: any) => quote?.status === 'new').length);
+      } catch {
+        // A tab badge is not worth an error toast.
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [user?.id, user?.allowedPages]);
+
+  // Tab labels always start with a capital letter, whatever the language says.
+  const cap = (text: string) => (text ? text.charAt(0).toLocaleUpperCase() + text.slice(1) : text);
   const moduleTabs = (() => {
     if (isOrdersPath && canSection(user, 'websiteQuotes', 'orders')) {
       return [
-        { id: 'orders', label: t('orders', 'Orders'), icon: Box },
-        { id: 'quotes', label: t('websiteQuotes', 'Quote Requests'), icon: Globe },
+        { id: 'orders', label: cap(t('orders', 'Orders')), icon: Box },
+        { id: 'quotes', label: cap(t('websiteQuotes', 'Quote Requests')), icon: Globe },
       ];
     }
     if (isFleetPath) {
       return [
-        ...(canSection(user, 'trucks', 'fleet') ? [{ id: 'trucks', label: t('trucks', 'Trucks'), icon: Truck }] : []),
-        ...(canSection(user, 'trailers', 'fleet') ? [{ id: 'trailers', label: t('trailers', 'Trailers'), icon: Container }] : []),
+        ...(canSection(user, 'trucks', 'fleet') ? [{ id: 'trucks', label: cap(t('trucks', 'Trucks')), icon: Truck }] : []),
+        ...(canSection(user, 'trailers', 'fleet') ? [{ id: 'trailers', label: cap(t('trailers', 'Trailers')), icon: Container }] : []),
         ...((canSection(user, 'co2', 'fleet') || canSection(user, 'trucks', 'fleet') || canSection(user, 'trailers', 'fleet'))
-          ? [{ id: 'co2', label: t('emissions_tab', 'CO₂ & Environment'), icon: Leaf }]
+          ? [{ id: 'co2', label: cap(t('emissions_tab', 'CO₂ & Environment')), icon: Leaf }]
           : []),
       ];
     }
     if (isPayrollPath) {
       return [
-        ...(canSection(user, 'payroll', 'payroll') ? [{ id: 'payroll', label: t('payroll', 'Payroll'), icon: Banknote }] : []),
-        ...(canSection(user, 'settlements', 'payroll') ? [{ id: 'settlements', label: t('settlements', 'Settlements'), icon: Wallet }] : []),
+        ...(canSection(user, 'payroll', 'payroll') ? [{ id: 'payroll', label: cap(t('payroll', 'Payroll')), icon: Banknote }] : []),
+        ...(canSection(user, 'settlements', 'payroll') ? [{ id: 'settlements', label: cap(t('settlements', 'Settlements')), icon: Wallet }] : []),
       ];
     }
     return [];
@@ -951,6 +976,13 @@ export default function Layout() {
                   >
                     <tab.icon className="w-3.5 h-3.5" />
                     {tab.label}
+                    {tab.id === 'quotes' && unreadQuotes > 0 && (
+                      <span
+                        className={`ml-0.5 inline-flex min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-black tabular-nums ${activeModuleTab === tab.id ? 'bg-white text-primary' : 'bg-primary text-white'}`}
+                      >
+                        {unreadQuotes}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
