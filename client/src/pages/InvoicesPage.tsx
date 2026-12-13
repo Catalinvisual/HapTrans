@@ -28,6 +28,8 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import { useTableShortcuts } from '../hooks/useTableShortcuts';
 import { useSaveConfirm, useConfirm } from '../components/SaveConfirmProvider';
 import ActivityTimeline from '../components/ActivityTimeline';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import { statusTextClass } from '../lib/statusColors';
 export default function InvoicesPage({
   embeddedClientId
@@ -51,6 +53,8 @@ export default function InvoicesPage({
   const invoiceDialogRef = useRef<HTMLDivElement>(null);
   useDialogKeyboard(showForm, invoiceDialogRef);
   const [editId, setEditId] = useState<string | null>(formStore.invoicesEditId);
+  // Co-editing: a draft invoice can be open at two desks at the same time.
+  const collab = useRecordCollaboration('Invoice', editId);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -547,7 +551,7 @@ export default function InvoicesPage({
         };
         let savedInvoice;
         if (editId) {
-          const res = await api.patch(`/invoices/${editId}`, dataToSubmit);
+          const res = await collab.save('patch', `/invoices/${editId}`, dataToSubmit);
           savedInvoice = res.data;
         } else {
           const res = await api.post('/invoices', dataToSubmit);
@@ -600,6 +604,7 @@ export default function InvoicesPage({
         setStatusFilter('all');
         await load();
       } catch (err: any) {
+        if (collab.captureConflict(err)) return;
         toast.error(err?.response?.data?.message || t('error'));
       }
     } else if (invoiceLangModal.type === 'ensure') {
@@ -826,7 +831,17 @@ export default function InvoicesPage({
       {showForm && typeof document !== 'undefined' && createPortal(<div ref={invoiceDialogRef} role="dialog" aria-modal="true" tabIndex={-1} className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in">
           <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-[90rem] w-full h-[90vh] flex flex-col overflow-hidden">
             <div className="p-6 border-b border-border flex justify-between items-center bg-surface shrink-0">
-              <h3 className="font-bold text-xl text-primary">{editId ? t('editDraft', 'Editare Draft / Detalii Complete') : t('newInvoice')}</h3>
+              <div className="min-w-0">
+                <h3 className="font-bold text-xl text-primary">{editId ? t('editDraft', 'Editare Draft / Detalii Complete') : t('newInvoice')}</h3>
+                <CollabHint
+                  collab={collab}
+                  className="mt-1 w-fit"
+                  onReload={() => {
+                    const current = invoices.find((inv: any) => inv.id === editId);
+                    if (current) handleEditClick(current);
+                  }}
+                />
+              </div>
               <button type="button" onClick={() => {
             setShowForm(false);
             setEditId(null);

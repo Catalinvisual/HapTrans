@@ -17,6 +17,8 @@ import DocumentsPage from '../pages/DocumentsPage';
 import ActivityTimeline from './ActivityTimeline';
 import DetailDrawer from './ui/DetailDrawer';
 import type { TabDef } from './ui/DetailDrawer';
+import CollabHint from './collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 
 export default function ClientDetails({
   client,
@@ -42,6 +44,8 @@ export default function ClientDetails({
   const [locations, setLocations] = useState<any[]>([]);
   const [loadingLocations, setLoadingLocations] = useState(false);
   const [locationForm, setLocationForm] = useState<any>(null);
+  // Co-editing: who else has this client open, and whether our copy is stale.
+  const collab = useRecordCollaboration('Client', client?.id || null);
 
   useEffect(() => {
     setClientData({ ...client });
@@ -71,14 +75,15 @@ export default function ClientDetails({
     if (!isConfirmed) return;
     try {
       const { rates, invoices, orders, portalUsers, company, ...updateData } = generalForm as any;
-      const res = await api.patch(`/clients/${clientData.id}`, updateData);
+      const res = await collab.save('patch', `/clients/${clientData.id}`, updateData);
       const updated = res.data ? { ...clientData, ...res.data } : { ...clientData, ...updateData };
       setClientData(updated);
       setGeneralForm(updated);
       setIsEditing(false);
       if (onUpdate) onUpdate(updated);
       toast.success(t("toast_dateGeneraleS", "Datele generale au fost salvate cu succes"));
-    } catch {
+    } catch (err: any) {
+      if (collab.captureConflict(err)) return;
       toast.error(t("toast_eroareLaSalva", "Eroare la salvare"));
     }
   };
@@ -268,6 +273,14 @@ export default function ClientDetails({
         </div>
       ) : (
         <form onSubmit={handleSaveGeneral} className="space-y-6 max-w-4xl">
+          <CollabHint
+            collab={collab}
+            onReload={() => {
+              setGeneralForm({ ...client });
+              setClientData({ ...client });
+            }}
+            className="w-fit"
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="label">{t('companyName')}</label>

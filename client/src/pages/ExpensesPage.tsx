@@ -10,6 +10,8 @@ import DateField from '../components/dashboard/DateField';
 import Pagination from '../components/Pagination';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useTableShortcuts } from '../hooks/useTableShortcuts';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 const CATEGORIES = [{
   value: 'fuel',
   labelKey: 'cat_fuel'
@@ -41,6 +43,9 @@ export default function ExpensesPage() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  // One colleague may already be on this expense; the strip says so and the
+  // save is refused if they wrote first.
+  const collab = useRecordCollaboration('Expense', editId);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [selectedRowIndex, setSelectedRowIndex] = useState(-1);
@@ -168,14 +173,15 @@ export default function ExpensesPage() {
         supplierName: form.supplierName || null
       };
       if (editId) {
-        await api.patch(`/expenses/${editId}`, data);
+        await collab.save('patch', `/expenses/${editId}`, data);
       } else {
         await api.post('/expenses', data);
       }
       toast.success(t('expenseSaved'));
       resetForm();
       load();
-    } catch {
+    } catch (err: any) {
+      if (collab.captureConflict(err)) return;
       toast.error(t('saveError') || 'Eroare la salvare');
     }
   };
@@ -266,6 +272,14 @@ export default function ExpensesPage() {
           <h3 className="text-lg font-bold text-text mb-5 text-primary border-b border-border pb-3">
             {editId ? t('save') : t('addExpense')}
           </h3>
+          <CollabHint
+            collab={collab}
+            className="mb-3"
+            onReload={() => {
+              const current = expenses.find((exp: any) => exp.id === editId);
+              if (current) handleEdit(current);
+            }}
+          />
 
           {/* AI Scanner Banner */}
           <div className={`mb-6 rounded-xl border-2 p-4 transition-all duration-500 ${aiSuccess ? 'bg-green-50 border-green-300' : 'bg-gradient-to-r from-primary/5 to-secondary/5 border-primary/20'}`}>

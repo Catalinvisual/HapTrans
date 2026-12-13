@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, Trash2, Zap, Coins, Route, HandCoins, Wallet, User, FileText } from 'lucide-react';
 import api from '../lib/api';
+import { isEditConflict, saveRecord } from '../lib/recordCollab';
 import toast from 'react-hot-toast';
 import CustomSelect from '../components/CustomSelect';
 import { matchesSearch } from '../lib/search';
@@ -87,10 +88,21 @@ export default function SettlementPage() {
 
   const handleUpdate = async (id: string, field: string, value: any) => {
     try {
-      await api.patch(`/settlements/${id}`, { [field]: value });
+      // Inline cell edit: the version stops a save from overwriting a change a
+      // colleague made on the same settlement after this page loaded.
+      await saveRecord('patch', `/settlements/${id}`, { [field]: value }, {
+        entityType: 'Settlement',
+        entityId: id,
+      });
       toast.success(t('sett_updated'));
       load();
-    } catch {
+    } catch (err: any) {
+      if (isEditConflict(err)) {
+        toast.error(t('collab_conflict', '{{name}} saved it first', {
+          name: err?.response?.data?.lastEditedBy || t('collab_colleague', 'A colleague'),
+        }));
+        return;
+      }
       toast.error(t('sett_updateError'));
     }
   };

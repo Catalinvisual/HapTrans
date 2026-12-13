@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search, FileText, Calculator, Wallet, Banknote, Coins, Landmark, Users } from 'lucide-react';
 import api from '../lib/api';
+import { isEditConflict, saveRecord } from '../lib/recordCollab';
 import toast from 'react-hot-toast';
 
 import CustomSelect from '../components/CustomSelect';
@@ -63,12 +64,20 @@ export default function PayrollPage() {
   };
   const handleUpdate = async (id: string, field: string, value: any) => {
     try {
-      await api.patch(`/payrolls/${id}`, {
+      // The row version tells the user when a colleague already changed this
+      // payroll, instead of overwriting that change.
+      await saveRecord('patch', `/payrolls/${id}`, {
         [field]: value
-      });
+      }, { entityType: 'Payroll', entityId: id });
       toast.success(t('toast_updateSuccess'));
       loadPayrolls();
-    } catch {
+    } catch (err: any) {
+      if (isEditConflict(err)) {
+        toast.error(t('collab_conflict', '{{name}} saved it first', {
+          name: err?.response?.data?.lastEditedBy || t('collab_colleague', 'A colleague'),
+        }));
+        return;
+      }
       toast.error(t('errUpdate'));
     }
   };

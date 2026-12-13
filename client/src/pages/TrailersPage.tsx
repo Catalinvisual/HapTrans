@@ -26,6 +26,8 @@ import { useSettingsStore } from '../store/settingsStore';
 import { generateTrailerPdf } from '../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { matchesSearch } from '../lib/search';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import { FileText, Calendar, Clock } from 'lucide-react';
 import ActivityTimeline from '../components/ActivityTimeline';
 import DateField from '../components/dashboard/DateField';
@@ -99,6 +101,9 @@ export default function TrailersPage() {
 
   const [form, setForm] = useState(formStore.trailersForm || initialForm);
   const [editId, setEditId] = useState<string | null>(formStore.trailersEditId);
+  // A colleague editing the same trailer is visible, and a save on an older
+  // copy is refused instead of overwriting their change.
+  const collab = useRecordCollaboration('Trailer', editId || null);
 
   useEffect(() => {
     formStore.setFormState("trailers", { showForm, editId, form });
@@ -150,7 +155,7 @@ export default function TrailersPage() {
         ])),
       };
       if (editId) {
-        await api.patch("/trailers/" + editId, payload);
+        await collab.save('patch', "/trailers/" + editId, payload);
         toast.success(t("trailerUpdated", "Remorcă actualizată"));
       } else {
         await api.post("/trailers", payload);
@@ -161,6 +166,8 @@ export default function TrailersPage() {
       setForm(initialForm);
       load();
     } catch (err: any) {
+      // Refused because a colleague saved first: keep the form open.
+      if (collab.captureConflict(err)) return;
       toast.error(err.response?.data?.message || t("saveError", "Eroare la salvare"));
     }
   };
@@ -228,6 +235,18 @@ export default function TrailersPage() {
     setEditId(tr.id);
     setShowForm(true);
     setDrawerId(null);
+  };
+
+  // Shows the current copy of the trailer being edited, after a colleague saved.
+  const reloadRecord = () => {
+    const current = trailers.find((item) => item.id === editId);
+    if (current) {
+      openEdit(current);
+      return;
+    }
+    setShowForm(false);
+    setEditId(null);
+    load();
   };
 
   const columns: Column<any>[] = [
@@ -532,6 +551,7 @@ export default function TrailersPage() {
           }
         >
           <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2"><CollabHint collab={collab} onReload={reloadRecord} /></div>
             <div><label className="label font-semibold">{t("plateNumber", "Nr. Înmatriculare")} <span className="text-red-500">*</span></label><input type="text" className="input uppercase" required value={form.plateNumber} onChange={(e) => setForm({ ...form, plateNumber: e.target.value.toUpperCase() })} /></div>
             <div><label className="label font-semibold">{t("type", "Tip")}</label><CustomSelect value={form.type} onChange={(v) => setForm({ ...form, type: v })} options={TRAILER_TYPES.map((o) => ({ value: o.value, label: t(o.label) || o.default }))} /></div>
             <div><label className="label font-semibold">{t("brand", "Brand")}</label><input type="text" className="input" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></div>

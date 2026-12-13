@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
+import { useEntityEditing } from '../../hooks/useEntityEditing';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { X, Save, Loader2, ArrowRight, ArrowLeft, Plus, Trash2, Box, Package, MapPin, FileText, ChevronDown, Calculator, Fuel, AlertTriangle, TrendingUp, TrendingDown, CheckCircle2, ShieldAlert, HelpCircle } from 'lucide-react';
@@ -316,6 +317,14 @@ export default function OrderWizard({
   const [tripStops, setTripStops] = useState<any[]>([]);
   const [tripStatus, setTripStatus] = useState<string | null>(null);
 
+  // Co-editing: the record version this form loaded, the colleagues who have
+  // the same form open, and the last refusal from the server. These three drive
+  // one thin strip in the header, nothing more.
+  const versionRef = useRef<number | null>(null);
+  const [editConflict, setEditConflict] = useState<any>(null);
+  const [staleCopy, setStaleCopy] = useState(false);
+  const editingPeers = useEntityEditing('Order', orderId || null);
+
   // A client can be created without leaving the wizard: the same drawer the
   // clients page uses opens on top, and the new client is selected on save.
   const [showClientForm, setShowClientForm] = useState(false);
@@ -459,6 +468,9 @@ export default function OrderWizard({
           const order = res.data;
           setTripStops(Array.isArray(order?.trip?.stops) ? order.trip.stops : []);
           setTripStatus(order?.trip?.status || null);
+          versionRef.current = order?.version ?? null;
+          setEditConflict(null);
+          setStaleCopy(false);
           setForm({
             clientId: order?.client?.id || order?.clientId || '',
             customerReference: order?.customerReference || '',
@@ -649,6 +661,22 @@ export default function OrderWizard({
       // Removed setCurrentStep(0) so the modal respects initialStep / highlightSection
     }
   }, [isOpen, orderId, prefill]);
+
+  // A colleague saved this order while the form is open. The fields the user is
+  // typing in are never replaced: the header just says the copy is stale.
+  useEffect(() => {
+    if (!isOpen || !orderId) {
+      setStaleCopy(false);
+      return;
+    }
+    const onEntityUpdated = (event: any) => {
+      const detail = event?.detail;
+      if (detail?.entityType !== 'Order' || String(detail.entityId) !== String(orderId)) return;
+      setStaleCopy(true);
+    };
+    window.addEventListener('hapcargo:entity-updated', onEntityUpdated);
+    return () => window.removeEventListener('hapcargo:entity-updated', onEntityUpdated);
+  }, [isOpen, orderId]);
   useEffect(() => {
     setCostEstimate((prev: any) => {
       if (!prev) return prev;
@@ -1151,6 +1179,9 @@ export default function OrderWizard({
 
       const payload = {
         ...cleanForm,
+        // The version this form loaded: the server refuses the save when the
+        // order moved on in the meantime.
+        version: versionRef.current ?? undefined,
         orderNumber: (form as any).orderNumber || form.internalReference || undefined,
         internalReference: form.internalReference || null,
         clientId: isPortal ? undefined : (form.clientId || null),
@@ -1221,7 +1252,8 @@ export default function OrderWizard({
       const endpoint = isPortal ? '/portal/orders' : '/orders';
       
       if (orderId && !isPortal) {
-        await targetApi.patch(`${endpoint}/${orderId}`, payload);
+        const response = await targetApi.patch(`${endpoint}/${orderId}`, payload);
+        versionRef.current = response?.data?.version ?? null;
         toast.success(t('saved', 'Order updated'));
       } else {
         await targetApi.post(endpoint, payload);
@@ -1230,11 +1262,26 @@ export default function OrderWizard({
       onSaved();
       onClose();
     } catch (err: any) {
+      // A refused save keeps the form open: the user chooses between their copy
+      // and the colleague's, so neither of them loses the work silently.
+      if (err.response?.status === 409 && err.response?.data?.code === 'EDIT_CONFLICT') {
+        setEditConflict(err.response.data);
+        setStaleCopy(true);
+        return;
+      }
       const msg = err.response?.data?.message || err.message || t('error', 'Error');
       toast.error(Array.isArray(msg) ? msg.join(', ') : msg);
     } finally {
       setLoading(false);
     }
+  };
+  // Explicit choice: save this copy on top of the version the colleague wrote.
+  // Nothing is merged behind the user's back.
+  const saveOverColleague = () => {
+    if (editConflict?.currentVersion) versionRef.current = editConflict.currentVersion;
+    setEditConflict(null);
+    setStaleCopy(false);
+    void handleSubmit();
   };
   const clientOptions: SelectOpt[] = [{
     value: '',
@@ -1344,6 +1391,37 @@ export default function OrderWizard({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* One thin line for co-editing. Shown only when it has something to say. */}
+        {(editingPeers.length > 0 || editConflict || staleCopy) && (
+          <div className="px-4 py-1.5 border-b border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 flex items-center gap-2 text-[11px] shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            <span className="text-amber-800 dark:text-amber-200 truncate">
+              {editConflict
+                ? t('edit_conflict_short', '{{name}} saved this order first', { name: editConflict.lastEditedBy || t('someone', 'A colleague') })
+                : staleCopy
+                  ? t('edit_stale_short', 'This order changed while you edit')
+                  : t('edit_presence_short', '{{name}} is editing this order', { name: editingPeers.map((peer) => peer.name).join(', ') })}
+            </span>
+            <div className="ml-auto flex items-center gap-1 shrink-0">
+              {editConflict && (
+                <>
+                  <button type="button" onClick={saveOverColleague} className="px-2 py-0.5 rounded-md bg-amber-600 text-white font-semibold">
+                    {t('keep_mine', 'Keep mine')}
+                  </button>
+                  <button type="button" onClick={() => { onSaved(); onClose(); }} className="px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-200 font-semibold">
+                    {t('discard_mine', 'Discard mine')}
+                  </button>
+                </>
+              )}
+              {!editConflict && staleCopy && (
+                <button type="button" onClick={() => { setStaleCopy(false); onSaved(); onClose(); }} className="px-2 py-0.5 rounded-md border border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-200 font-semibold">
+                  {t('show_latest', 'Show latest')}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Step indicators with responsive CSS connector */}
         <div className="px-4 py-2 border-b border-border bg-white dark:bg-card shrink-0">

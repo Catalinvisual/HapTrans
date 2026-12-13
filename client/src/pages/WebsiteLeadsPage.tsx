@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../lib/api';
+import { isEditConflict, saveRecord } from '../lib/recordCollab';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -68,12 +69,18 @@ const WebsiteLeadsPage = () => {
           navigate(`/trips`); // the trip is created, go to trips list or edit
         }
       } else {
-        await api.patch(`/leads/${id}`, {
-          status
-        });
+        // The version guard tells the user when a colleague changed this lead
+        // first, instead of overwriting that change from the list.
+        await saveRecord('patch', `/leads/${id}`, { status }, { entityType: 'Lead', entityId: id });
       }
       fetchLeads();
-    } catch (error) {
+    } catch (error: any) {
+      if (isEditConflict(error)) {
+        toast.error(t('collab_conflict', '{{name}} saved it first', {
+          name: error?.response?.data?.lastEditedBy || t('collab_colleague', 'A colleague'),
+        }));
+        return;
+      }
       console.error('Failed to update lead status', error);
     }
   };

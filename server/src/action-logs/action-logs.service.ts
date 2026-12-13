@@ -46,6 +46,37 @@ export class ActionLogsService implements OnModuleInit {
     return this.repo.save(log);
   }
 
+  /**
+   * The most recent change on a row, with the field names it touched. A refused
+   * save names the colleague and what they changed, so the message is a hint
+   * instead of a dead end.
+   */
+  async lastEditFor(
+    entityType: string,
+    entityId: string,
+  ): Promise<{ userName: string | null; at: Date | null; changedFields: string[] } | null> {
+    try {
+      const log = await this.repo.findOne({
+        where: { entityType, entityId },
+        relations: ['user'],
+        order: { createdAt: 'DESC' },
+      });
+      if (!log) return null;
+      const details: any = log.details || {};
+      const changeMap = details.changes;
+      const changedFields = Array.isArray(changeMap)
+        ? changeMap.map((change: any) => String(change?.field || '')).filter(Boolean)
+        : Object.keys(changeMap || {});
+      return {
+        userName: log.user?.name || log.user?.email || null,
+        at: log.createdAt || null,
+        changedFields,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   private queryLogs(entityType: string, entityId: string, companyId?: string) {
     const qb = this.repo.createQueryBuilder('log')
       .leftJoinAndSelect('log.user', 'user')

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, OnModuleInit, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, OnModuleInit, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, EntityManager } from 'typeorm';
 import { Order, OrderStatus } from './order.entity';
@@ -722,6 +722,18 @@ export class OrdersService implements OnModuleInit {
       delete updateData.client;
       delete updateData.company;
 
+      // The TMS sends the version it loaded. A save whose number no longer
+      // matches the row is refused, so the last save can never quietly erase
+      // a colleague's change. Callers without a version (mobile, imports) keep
+      // working and simply do not take part in the check.
+      const expectedVersion = (() => {
+        const raw = dto?.version;
+        if (raw === undefined || raw === null || raw === '') return null;
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      })();
+      delete updateData.version;
+
       if ('price' in updateData) {
         updateData.price = safeNum(updateData.price) ?? safeNum(updateData.agreedPrice);
       }
@@ -795,7 +807,33 @@ export class OrdersService implements OnModuleInit {
         if (isComplete) updateData.status = OrderStatus.NEW;
       }
 
-      await this.repo.update(id, updateData);
+      // One transaction for the order row and its stops/cargo: a failed save
+      // leaves the previous record whole instead of half rewritten.
+      await this.repo.manager.transaction(async (tx) => {
+      const orderRepo = tx.getRepository(Order);
+      const stopRepo = tx.getRepository(OrderStop);
+      const cargoRepo = tx.getRepository(CargoItem);
+
+      // The version condition lives in the UPDATE itself, so two simultaneous
+      // saves cannot both match. No affected row means the row moved on.
+      const writeResult = await orderRepo.update(
+        expectedVersion === null ? { id } : { id, version: expectedVersion },
+        { ...updateData, version: () => 'version + 1' } as any,
+      );
+      if (expectedVersion !== null && (writeResult.affected ?? 0) === 0) {
+        const current = await orderRepo.findOne({ where: { id } });
+        if (!current) throw new NotFoundException('Order not found');
+        const lastEdit = await this.actionLogsService.lastEditFor('Order', id).catch(() => null);
+        throw new ConflictException({
+          code: 'EDIT_CONFLICT',
+          message: 'Order changed by someone else in the meantime',
+          currentVersion: (current as any)?.version ?? null,
+          updatedAt: (current as any)?.updatedAt ?? null,
+          lastEditedBy: lastEdit?.userName ?? null,
+          editedAt: lastEdit?.at ?? null,
+          changedFields: lastEdit?.changedFields ?? [],
+        });
+      }
 
       // Update stops in place. Deleting and re-inserting them on every save gave
       // each edit new primary keys, so the trip stop representing the same
@@ -803,7 +841,7 @@ export class OrdersService implements OnModuleInit {
       // with two records for one pickup. Matched rows keep their id; only rows
       // whose logical stop genuinely disappeared are removed.
       if (processedStops.length > 0) {
-        const existingStops = await this.stopRepo.find({
+        const existingStops = await stopRepo.find({
           where: { order: { id } },
           order: { sequence: 'ASC' },
         });
@@ -833,23 +871,23 @@ export class OrdersService implements OnModuleInit {
           const target = match.existingId ? byId.get(match.existingId) : null;
           if (target) {
             Object.assign(target, fields);
-            await this.stopRepo.save(target);
+            await stopRepo.save(target);
           } else {
-            await this.stopRepo.save(this.stopRepo.create({ order: { id } as any, ...fields } as any));
+            await stopRepo.save(stopRepo.create({ order: { id } as any, ...fields } as any));
           }
         }
         const surplus = matchPlan.surplusIds
           .map((surplusId) => byId.get(surplusId))
           .filter(Boolean) as any[];
-        if (surplus.length > 0) await this.stopRepo.remove(surplus);
+        if (surplus.length > 0) await stopRepo.remove(surplus);
       }
 
       // Recreate cargo if provided
       if (dto.cargoItems && dto.cargoItems.length > 0) {
-        await this.cargoRepo.delete({ order: { id } });
+        await cargoRepo.delete({ order: { id } });
         for (let i = 0; i < dto.cargoItems.length; i++) {
           const cargoDto = dto.cargoItems[i];
-          const cargo = this.cargoRepo.create({
+          const cargo = cargoRepo.create({
             order: { id } as any,
             company: dto.companyId ? { id: dto.companyId } as any : null,
             description: cargoDto.description || 'Cargo Item',
@@ -890,9 +928,10 @@ export class OrdersService implements OnModuleInit {
             stackable: cargoDto.stackable || false,
             fragile: cargoDto.fragile || false,
           } as any);
-          await this.cargoRepo.save(cargo);
+          await cargoRepo.save(cargo);
         }
       }
+      });
 
       // A trip stop is a projection of this order's stops. Recreating only the
       // order rows left an assigned trip on its old appointment, so push the
@@ -979,7 +1018,7 @@ export class OrdersService implements OnModuleInit {
         const shouldCheckProfit = shouldCheckCosts || priceChanged || hasExplicitNewProfit;
 
         const ignoreFields = [
-          'stops', 'cargoItems', 'id', 'createdAt', 'updatedAt', 'deletedAt',
+          'stops', 'cargoItems', 'id', 'createdAt', 'updatedAt', 'deletedAt', 'version',
           'company', 'companyId', 'createdBy', 'updatedBy', 'trip', 'documents'
         ];
         if (!shouldCheckCosts) {

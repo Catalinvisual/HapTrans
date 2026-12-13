@@ -19,6 +19,7 @@ import {
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import api from '../lib/api';
+import { isEditConflict, saveRecord } from '../lib/recordCollab';
 import { orderIsAdr, tripIsAdr } from '../lib/adrDetect';
 import { transportTypeLabel } from '../lib/transportType';
 import { driverEntityDisplayName } from '../lib/driverName';
@@ -3938,11 +3939,19 @@ export default function PlanningPage() {
 
   const handleSaveStop = async (stopId: string, patch: any) => {
     try {
-      await api.patch(`/trips/stops/${stopId}`, patch);
+      // The version guard tells the dispatcher when a colleague saved the same
+      // stop first, instead of overwriting that change.
+      await saveRecord('patch', `/trips/stops/${stopId}`, patch, { entityType: 'TripStop', entityId: stopId });
       toast.success(t('pv_stop_saved', 'The stop was saved.'));
       setDrawerRefreshKey((key) => key + 1);
       void loadData(true);
     } catch (err: any) {
+      if (isEditConflict(err)) {
+        toast.error(t('collab_conflict', '{{name}} saved it first', {
+          name: err?.response?.data?.lastEditedBy || t('collab_colleague', 'A colleague'),
+        }));
+        return;
+      }
       toast.error(err?.response?.data?.message || t('jsv_actionError', 'Action failed'));
     }
   };

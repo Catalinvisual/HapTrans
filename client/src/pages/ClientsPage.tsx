@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Pencil, Search, Trash2, Users, Percent, Calendar, FileText, Eye } from 'lucide-react';
 import api from '../lib/api';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import ClientFormDrawer, { EMPTY_CLIENT_FORM } from '../components/ClientFormDrawer';
 import ConfirmModal from '../components/ConfirmModal';
 import toast from 'react-hot-toast';
@@ -40,6 +41,8 @@ export default function ClientsPage() {
   const [selectedRowIndex, setSelectedRowIndex] = useState(-1);
   const [form, setForm] = useState<any>(formStore.clientsForm || { ...EMPTY_CLIENT_FORM });
   const [editId, setEditId] = useState<string | null>(formStore.clientsEditId);
+  // Co-editing: who else has this client open, and whether our copy is stale.
+  const collab = useRecordCollaboration('Client', editId);
   useEffect(() => {
     formStore.setFormState('clients', {
       showForm,
@@ -66,7 +69,7 @@ export default function ClientsPage() {
     if (!await confirmSave()) return;
     try {
       if (editId) {
-        await api.patch(`/clients/${editId}`, form);
+        await collab.save('patch', `/clients/${editId}`, form);
         toast.success(t('clientUpdated'));
       } else {
         await api.post('/clients', form);
@@ -76,7 +79,15 @@ export default function ClientsPage() {
       setEditId(null);
       setForm({ ...EMPTY_CLIENT_FORM });
       load();
-    } catch {
+    } catch (err: any) {
+      // A refused save names the colleague. The hint line lives inside the
+      // shared drawer, which this page does not own, so the toast carries it.
+      if (collab.captureConflict(err)) {
+        toast.error(t('collab_conflict', '{{name}} saved it first', {
+          name: err?.response?.data?.lastEditedBy || t('collab_colleague', 'A colleague'),
+        }));
+        return;
+      }
       toast.error(t('error'));
     } finally {
       setDeleteId(null);
@@ -218,6 +229,7 @@ export default function ClientsPage() {
       <ClientFormDrawer
         open={showForm}
         editId={editId}
+        collab={collab}
         form={form}
         setForm={setForm}
         onClose={() => {

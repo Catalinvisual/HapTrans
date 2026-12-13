@@ -23,6 +23,8 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import { useTableShortcuts } from '../hooks/useTableShortcuts';
 import KpiStrip from '../components/ui/KpiStrip';
 import DataTable from '../components/ui/DataTable';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 
 type UserForm = {
   email: string;
@@ -75,6 +77,8 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
+  // Co-editing: who else has this user open, and whether our copy is stale.
+  const collab = useRecordCollaboration('User', editId || null);
   const [form, setForm] = useState<UserForm>(emptyForm());
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(25);
@@ -117,6 +121,16 @@ export default function UsersPage() {
 
   const closeWizard = () => {
     if (!saving) setWizardOpen(false);
+  };
+
+  // Puts the current copy of the user into the open wizard after a conflict.
+  const reloadEditingUser = () => {
+    const fresh = users.find(u => u.id === editId);
+    if (fresh) openEdit(fresh);
+    else {
+      closeWizard();
+      load();
+    }
   };
 
   const generatePassword = () => {
@@ -227,7 +241,7 @@ export default function UsersPage() {
       if (form.password) payload.password = form.password;
 
       if (editId) {
-        await api.patch(`/users/${editId}`, payload);
+        await collab.save('patch', `/users/${editId}`, payload);
         toast.success(t('userUpdated'));
       } else {
         await api.post('/users', payload);
@@ -236,7 +250,8 @@ export default function UsersPage() {
       setWizardOpen(false);
       setEditId(null);
       load();
-    } catch {
+    } catch (err: any) {
+      if (collab.captureConflict(err)) return;
       toast.error(t('saveError'));
     } finally {
       setSaving(false);
@@ -384,6 +399,10 @@ export default function UsersPage() {
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {editId && (
+          <CollabHint collab={collab} onReload={reloadEditingUser} className="mx-5 mt-2" />
+        )}
 
         <div className="px-5 py-3 border-b border-border bg-surface/30 shrink-0">
           <div className="flex items-center gap-2">

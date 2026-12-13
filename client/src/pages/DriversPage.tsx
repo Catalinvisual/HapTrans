@@ -5,6 +5,8 @@ import { Link } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Search, User, Phone, FileText, Calendar, Key, Mail, Truck as TruckIcon, Coins, AlertCircle, BadgeCheck, CalendarDays, Save, Clock, Eye, Activity } from 'lucide-react';
 import DateField from '../components/dashboard/DateField';
 import api from '../lib/api';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import ConfirmModal from '../components/ConfirmModal';
 import toast from 'react-hot-toast';
 import { formatDate } from '../lib/dateUtils';
@@ -65,6 +67,8 @@ export default function DriversPage() {
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(formStore.driversShowForm);
   const [editId, setEditId] = useState<string | null>(formStore.driversEditId);
+  // Co-editing: who else has this driver open, and whether our copy is stale.
+  const collab = useRecordCollaboration('Driver', editId);
   const [trucks, setTrucks] = useState<any[]>([]);
   const [selectedRowIndex, setSelectedRowIndex] = useState(-1);
   const [filters, setFilters] = useState<any>({ status: 'all' });
@@ -156,7 +160,7 @@ export default function DriversPage() {
     }
     try {
       if (editId) {
-        await api.patch(`/drivers/${editId}`, form);
+        await collab.save('patch', `/drivers/${editId}`, form);
         toast.success(t("toast_OferActualiza"));
       } else {
         if (!form.email || !form.password) {
@@ -176,6 +180,9 @@ export default function DriversPage() {
       });
       loadDrivers();
     } catch (err: any) {
+      // A colleague saved this driver first: the line under the title explains
+      // it and offers a reload; no second toast on top of it.
+      if (collab.captureConflict(err)) return;
       const msg = err.response?.data?.message || 'Eroare la salvare.';
       toast.error(msg);
     }
@@ -197,6 +204,18 @@ export default function DriversPage() {
     });
     setEditId(d.id);
     setShowForm(true);
+  };
+  // Reloads the current driver into the open form, so a refused save ends in
+  // the colleague's version instead of a dead end.
+  const reloadEditingDriver = async () => {
+    try {
+      const { data } = await api.get('/drivers');
+      setDrivers(data);
+      const fresh = (data || []).find((d: any) => d.id === editId);
+      if (fresh) handleEdit(fresh);
+    } catch {
+      // Keep the form as it is when the reload fails.
+    }
   };
   const handleDelete = (id: string) => setDeleteId(id);
   const executeDelete = async () => {
@@ -772,6 +791,9 @@ const tabs: TabDef[] = drawerDriver ? [
           }
         >
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <CollabHint collab={collab} onReload={reloadEditingDriver} />
+            </div>
             {/* Name */}
             <div>
               <label className="label font-semibold flex items-center gap-1">

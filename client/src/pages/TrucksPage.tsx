@@ -39,6 +39,8 @@ import { generateTruckPdf } from '../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { matchesSearch } from '../lib/search';
 import { operationalStatusForDisplay, operationalStatusKey } from '../lib/operationalI18n';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import { countryNames, countryName } from '../lib/countries';
 import {
   TRUCK_FUEL_TYPES,
@@ -195,6 +197,9 @@ export default function TrucksPage() {
   const [editId, setEditId] = useState<string | null>(editTruckParam ? null : formStore.trucksEditId);
   const missingDimensionFields = missingTruckDimensions(form);
   const dimensionAttention = !!editId && missingDimensionFields.length > 0;
+  // A colleague editing the same truck is visible, and a save on an older copy
+  // is refused instead of overwriting their change.
+  const collab = useRecordCollaboration('Truck', editId || null);
 
   useEffect(() => {
     formStore.setFormState('trucks', { showForm, editId, form });
@@ -353,7 +358,7 @@ export default function TrucksPage() {
 
       const savedTruckId = editId;
       if (savedTruckId) {
-        await api.patch(`/trucks/${savedTruckId}`, payload);
+        await collab.save('patch', `/trucks/${savedTruckId}`, payload);
         toast.success(t('truckUpdated', 'Camion actualizat'));
       } else {
         await api.post('/trucks', payload);
@@ -364,6 +369,8 @@ export default function TrucksPage() {
       if (leaveEditor(savedTruckId || undefined)) return;
       load();
     } catch (err: any) {
+      // Refused because a colleague saved first: keep the form open.
+      if (collab.captureConflict(err)) return;
       if (err.response?.status === 403) {
         toast.error(t('fleet_no_permission', 'You do not have permission to edit this truck.'));
       } else {
@@ -504,6 +511,18 @@ export default function TrucksPage() {
     setFormErrors({});
     setDeepLinkError(null);
     setShowForm(true);
+  };
+
+  // Shows the current copy of the truck being edited, after a colleague saved.
+  const reloadRecord = () => {
+    const current = trucks.find((item: any) => item.id === editId);
+    if (current) {
+      openEdit(current);
+      return;
+    }
+    setShowForm(false);
+    setEditId(null);
+    load();
   };
 
   useEffect(() => {
@@ -1244,6 +1263,7 @@ export default function TrucksPage() {
         }
       >
         <form onSubmit={handleSubmit} className="p-2">
+          <CollabHint collab={collab} onReload={reloadRecord} className="mb-3" />
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-x-6 gap-y-5">
             <div className="xl:col-span-4 pb-2 mb-2 border-b border-border/50">
               <h4 className="text-sm font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5"><Info className="w-4 h-4"/>{t('section_identification_registration', '1. Identification & Registration')}</h4>

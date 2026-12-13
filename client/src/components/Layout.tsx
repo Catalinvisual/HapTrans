@@ -19,7 +19,7 @@ import AgendaButton from './agenda/AgendaButton';
 import ConfirmModal from './ConfirmModal';
 import KeyboardCursor from './KeyboardCursor';
 import { navItems, filterNavItems, canSection, canModule } from '../lib/navPermissions';
-import { io } from 'socket.io-client';
+import { getRealtimeSocket } from '../lib/realtime';
 
 let deferredPrompt: any = null;
 let installPromptListeners: Function[] = [];
@@ -731,16 +731,7 @@ export default function Layout() {
     fetchNotifications();
     
     // Connect socket for real-time notifications
-    const apiUrl = import.meta.env.VITE_API_URL || 'https://haptrans-production.up.railway.app/api';
-    const baseUrl = apiUrl.replace('/api', '');
-    
-    const socket = io(baseUrl, {
-      transports: ['websocket', 'polling'],
-      reconnection: true,
-      reconnectionAttempts: Infinity,
-      reconnectionDelay: 1000,
-      auth: { token: localStorage.getItem('hapcargo_token') || '' },
-    });
+    const socket = getRealtimeSocket();
     
     socket.on('newNotification', () => {
       // Small delay to ensure DB sync before fetching
@@ -751,9 +742,25 @@ export default function Layout() {
     // event and reload the row while preserving their filters and pagination.
     const onOperational = (payload: any) => {
       window.dispatchEvent(new CustomEvent('hapcargo:operational-update', { detail: payload }));
+      // A colleague changed a stop: an open form on that stop is stale too.
+      if (payload?.stopId) {
+        window.dispatchEvent(new CustomEvent('hapcargo:entity-updated', {
+          detail: { entityType: 'TripStop', entityId: payload.stopId, at: payload.at },
+        }));
+      }
     };
     socket.on('tripStatusUpdate', onOperational);
     socket.on('deliveryIncident', onOperational);
+
+    // A record was saved somewhere in the TMS. Open lists reload it and an open
+    // form shows that its copy is stale instead of saving over the change.
+    const onEntityUpdated = (payload: any) => {
+      window.dispatchEvent(new CustomEvent('hapcargo:entity-updated', { detail: payload }));
+      if (payload?.entityType === 'Order') {
+        window.dispatchEvent(new CustomEvent('hapcargo:operational-update', { detail: payload }));
+      }
+    };
+    socket.on('entityUpdated', onEntityUpdated);
 
     const interval = setInterval(fetchNotifications, 60000); // keep a fallback sync every minute
 
@@ -761,7 +768,7 @@ export default function Layout() {
       clearInterval(interval);
       socket.off('tripStatusUpdate', onOperational);
       socket.off('deliveryIncident', onOperational);
-      socket.disconnect();
+      socket.off('entityUpdated', onEntityUpdated);
     };
   }, []);
 

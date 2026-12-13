@@ -1284,6 +1284,22 @@ export class TripsService {
     const existing = await this.findOne(id);
     if (!existing) throw new NotFoundException('Trip not found');
 
+    // Optional optimistic lock: the TMS sends the version it loaded. Callers
+    // that do not send one (driver app, internal sync) keep working.
+    const expectedVersion = dto?.version === undefined || dto?.version === null || dto?.version === ''
+      ? null
+      : Number(dto.version);
+    delete updateData.version;
+    if (expectedVersion !== null
+      && Number.isFinite(expectedVersion)
+      && Number((existing as any).version || 1) !== expectedVersion) {
+      throw new ConflictException({
+        code: 'EDIT_CONFLICT',
+        message: 'Trip changed by someone else in the meantime',
+        currentVersion: Number((existing as any).version || 1),
+      });
+    }
+
     // A driver may only touch the operational state of their own trip, and may
     // never reassign vehicles, drivers or prices through this route.
     if (isDriverActor(user)) {
@@ -1366,6 +1382,9 @@ export class TripsService {
       if (dispatchTrailer && !existing.trailer) updateData.trailer = dispatchTrailer;
     }
 
+    // Bumped in the same UPDATE, so an open form holding the old number is
+    // refused on save instead of overwriting this change.
+    updateData.version = () => 'version + 1';
     await this.repo.update(id, updateData);
 
     // Every status change is attributable: who did it, from where and when.
@@ -1688,6 +1707,7 @@ export class TripsService {
 
     const at = new Date();
     Object.assign(stop, { status: next }, timestampsForStop(next, at));
+    stop.version = Number(stop.version || 1) + 1;
     await this.repo.manager.save('Stop', stop);
 
     const orderIds = new Set<string>(this.orderIdsForStop(stop, trip));
@@ -1993,8 +2013,24 @@ export class TripsService {
       relations: ['trip', 'trip.driver', 'trip.driver.user', 'trip.truck', 'trip.truck.driver', 'trip.truck.driver.user'],
     }) as any;
     if (!stop) return null;
-    const changes = diffStopChanges(stop, data || {});
-    Object.assign(stop, data);
+    // A patch may carry the version the editor loaded. When the stop moved on
+    // since then, the edit is refused rather than overwriting it.
+    const patch = { ...(data || {}) };
+    const expectedStopVersion = patch.version === undefined || patch.version === null || patch.version === ''
+      ? null
+      : Number(patch.version);
+    delete patch.version;
+    if (expectedStopVersion !== null
+      && Number.isFinite(expectedStopVersion)
+      && Number(stop.version || 1) !== expectedStopVersion) {
+      throw new ConflictException({
+        code: 'EDIT_CONFLICT',
+        message: 'Stop changed by someone else in the meantime',
+        currentVersion: Number(stop.version || 1),
+      });
+    }
+    const changes = diffStopChanges(stop, patch);
+    Object.assign(stop, patch, { version: Number(stop.version || 1) + 1 });
     await this.repo.manager.save('Stop', stop);
     const trip = stop.trip;
     if (trip && changes.length > 0) {

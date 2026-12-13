@@ -172,4 +172,12 @@ export class Order {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /**
+   * Optimistic lock for parallel TMS edits. The client sends the number it
+   * loaded; a save that no longer matches the row is refused instead of
+   * silently overwriting a colleague's change.
+   */
+  @Column({ type: 'int', default: 1 })
+  version: number;
 }

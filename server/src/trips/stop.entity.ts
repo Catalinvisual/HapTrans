@@ -119,4 +119,8 @@ export class Stop {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /** Optimistic lock for edits made from two TMS sessions at the same time. */
+  @Column({ type: 'int', default: 1 })
+  version: number;
 }

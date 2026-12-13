@@ -38,6 +38,8 @@ import WeightKgIcon from '../components/icons/WeightKgIcon';
 import QuoteRequestModal from '../components/QuoteRequestModal';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { useConfirm } from '../components/SaveConfirmProvider';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import { currencySelectOptions } from '../lib/currencyOptions';
 
 interface QuoteReply {
@@ -192,6 +194,8 @@ const WebsiteQuotesPage = () => {
   const [dateFilter, setDateFilter] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Co-editing: an offer can be open at two desks at the same time.
+  const collab = useRecordCollaboration('Quote', selectedId);
   const [showNewQuote, setShowNewQuote] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(8);
@@ -412,7 +416,7 @@ const WebsiteQuotesPage = () => {
       const latest = stored;
       const editInPlace = Boolean(latest && latest.status === 'draft');
       if (editInPlace && latest) {
-        await api.put(`/quotes/${quote.id}/versions/${latest.version}`, body);
+        await collab.save('put', `/quotes/${quote.id}/versions/${latest.version}`, body);
       } else {
         await api.post(`/quotes/${quote.id}/versions`, body);
       }
@@ -422,6 +426,9 @@ const WebsiteQuotesPage = () => {
       setAdjustReason('');
       await loadVersions(quote.id);
     } catch (error) {
+      // A refused save keeps the offer on screen; the header says who wrote
+      // first, so nothing typed here is lost.
+      if (collab.captureConflict(error)) return;
       console.error('Failed to create quote version', error);
       toast.error(qv('qv_error'));
     } finally {
@@ -774,6 +781,11 @@ const WebsiteQuotesPage = () => {
                       <MapPin className="h-3 w-3" /> {selected.loadingLocation} → {selected.unloadingLocation}
                     </span>
                   </p>
+                  <CollabHint
+                    collab={collab}
+                    onReload={() => { void loadVersions(selected.id); void fetchQuotes(); }}
+                    className="mt-2 w-fit"
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button

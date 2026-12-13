@@ -17,6 +17,8 @@ import {
   type AgendaPerson,
 } from './types';
 import { dayKey, hhmm, parseDayKey, startOfDay } from './agendaUtils';
+import CollabHint from '../collab/CollabHint';
+import { useRecordCollaboration } from '../../hooks/useRecordCollaboration';
 
 interface AgendaEventFormProps {
   event: AgendaEvent | null;
@@ -112,6 +114,8 @@ export default function AgendaEventForm({
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  // Co-editing: who else has this event open, and whether our copy is stale.
+  const collab = useRecordCollaboration('AgendaEvent', event?.id || null);
 
   useEffect(() => {
     const onKeyDown = (keyboardEvent: KeyboardEvent) => {
@@ -218,12 +222,14 @@ export default function AgendaEventForm({
         reminderMinutes: draft.kind === 'note' ? 0 : draft.reminderMinutes,
         invitees: draft.kind === 'event' ? draft.invitees : [],
       };
-      if (event) await api.patch(`/agenda/events/${event.id}`, payload);
+      if (event) await collab.save('patch', `/agenda/events/${event.id}`, payload);
       else await api.post('/agenda/events', payload);
       toast.success(event ? t('agenda_saved') : t('agenda_created'));
       onSaved();
       onClose();
     } catch (error) {
+      // A colleague saved this event first: keep the form open and say who it was.
+      if (event && collab.captureConflict(error)) return;
       const code = (error as { response?: { data?: { message?: string } } })?.response
         ?.data?.message;
       if (code === 'AGENDA_START_IN_PAST') {
@@ -277,6 +283,7 @@ export default function AgendaEventForm({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <CollabHint collab={collab} onReload={onSaved} />
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface p-1">
             {(['event', 'note'] as AgendaKind[]).map((kind) => {
               const active = draft.kind === kind;

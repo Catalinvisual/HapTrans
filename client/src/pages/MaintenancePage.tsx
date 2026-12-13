@@ -15,6 +15,8 @@ import DataTable from '../components/ui/DataTable';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useTableShortcuts } from '../hooks/useTableShortcuts';
 import { useSaveConfirm } from '../components/SaveConfirmProvider';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 
 export default function MaintenancePage() {
   const confirmSave = useSaveConfirm();
@@ -26,6 +28,8 @@ export default function MaintenancePage() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  // Co-editing: who else has this maintenance record open, and who wrote it last.
+  const collab = useRecordCollaboration('Maintenance', editId);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [truckFilter, setTruckFilter] = useState('all');
@@ -108,7 +112,7 @@ export default function MaintenancePage() {
         cost: form.cost === '' ? null : Number(form.cost)
       };
       if (editId) {
-        await api.patch(`/maintenance/${editId}`, dataToSubmit);
+        await collab.save('patch', `/maintenance/${editId}`, dataToSubmit);
         toast.success(t('maintenanceUpdated', 'Întreținere actualizată cu succes'));
       } else {
         await api.post('/maintenance', dataToSubmit);
@@ -119,7 +123,10 @@ export default function MaintenancePage() {
       resetForm();
       load();
     }
-    catch { toast.error(t('error')); }
+    catch (err: any) {
+      if (collab.captureConflict(err)) return;
+      toast.error(t('error'));
+    }
   };
 
   const executeDelete = async () => {
@@ -217,6 +224,14 @@ export default function MaintenancePage() {
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-bold text-text-primary flex items-center gap-2">{editId ? <Pencil className="w-4 h-4 text-primary" /> : <Plus className="w-4 h-4 text-primary" />} {editId ? t('editMaintenance', 'Editează întreținerea') : t('addMaintenance')}</h3>
           </div>
+          <CollabHint
+            collab={collab}
+            className="mb-3"
+            onReload={() => {
+              const current = records.find((r: any) => r.id === editId);
+              if (current) startEdit(current);
+            }}
+          />
           <form onSubmit={handleSubmit} className="grid grid-cols-2 lg:grid-cols-3 gap-4">
             <div><label className="label">{t('truck')}</label>
               <CustomSelect value={form.truckId} onChange={val => setForm({...form, truckId: val})} placeholder={t('selectTruck')} options={trucks.map((t: any) => ({ value: t.id, label: t.plateNumber }))} />

@@ -13,6 +13,7 @@ import { useSettingsStore } from '../store/settingsStore';
 import type { CompanySettings } from '../store/settingsStore';
 import { saveCompanySettings } from '../store/settingsStore';
 import PricingRulesSettings from '../components/settings/PricingRulesSettings';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 export default function SettingsPage() {
   const {
     t,
@@ -39,6 +40,8 @@ export default function SettingsPage() {
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [newPassword, setNewPassword] = useState('');
+  // Two admins can open the same profile; the save is refused if one wrote first.
+  const collab = useRecordCollaboration('User', user?.id || null);
   const [formData, setFormData] = useState(company);
   const [logoPreview, setLogoPreview] = useState<string>(company.logo || '');
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -133,7 +136,7 @@ export default function SettingsPage() {
           if (email !== user.email) updatePayload.email = email;
           if (newPassword) updatePayload.password = newPassword;
         }
-        await api.patch(`/users/${user.id}`, updatePayload);
+        await collab.save('patch', `/users/${user.id}`, updatePayload);
       }
       let finalCompany = { ...formData };
       delete (finalCompany as any).error;
@@ -163,6 +166,12 @@ export default function SettingsPage() {
       };
       toast.success(t('settingsSaved') || 'Settings saved successfully!');
     } catch (err: any) {
+      if (collab.captureConflict(err)) {
+        toast.error(t('collab_conflict', '{{name}} saved it first', {
+          name: err?.response?.data?.lastEditedBy || t('collab_colleague', 'A colleague'),
+        }));
+        return;
+      }
       const errorMsg = err.response?.data?.message;
       toast.error(Array.isArray(errorMsg) ? errorMsg[0] : errorMsg || t('error'));
     }

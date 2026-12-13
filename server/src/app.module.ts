@@ -52,6 +52,7 @@ import { AdrModule } from './adr/adr.module';
 import { AgendaModule } from './agenda/agenda.module';
 import { EmissionsModule } from './emissions/emissions.module';
 import { PricingModule } from './pricing/pricing.module';
+import { CollabModule } from './collab/collab.module';
 
 @Module({
   imports: [
@@ -130,6 +131,8 @@ import { PricingModule } from './pricing/pricing.module';
     AgendaModule,
     EmissionsModule,
     PricingModule,
+    // Co-editing: presence, save conflicts and "changed just now" for every page.
+    CollabModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -16,6 +16,8 @@ import DataTable from '../components/ui/DataTable';
 import type { Column } from '../components/ui/DataTable';
 import KpiStrip from '../components/ui/KpiStrip';
 import DetailDrawer from '../components/ui/DetailDrawer';
+import CollabHint from '../components/collab/CollabHint';
+import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import AdvanceStopAction, { tripHasOpenCheckpoint } from '../components/trips/AdvanceStopAction';
 import type { TabDef } from '../components/ui/DetailDrawer';
 import BulkBar from '../components/ui/BulkBar';
@@ -561,6 +563,10 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
   // Live ETA is derived from the truck's last GPS position, so it is fetched
   // next to the trip instead of being stored on the trip row.
   const { eta, loading: etaLoading, failed: etaFailed, reload: reloadEta } = useTripLiveEta(tripId);
+  // Co-editing: a colleague working on the same trip shows here, and the
+  // drawer says so when the trip changed meanwhile. Status changes keep their
+  // own server state machine, so they do not take part in the version check.
+  const collab = useRecordCollaboration('Trip', tripId);
 
   const load = useCallback(async () => {
     try {
@@ -919,6 +925,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
       onClose={onClose}
       title={<span className="flex items-center gap-2"><Truck className="w-4 h-4 text-primary" />{trip.tripNumber || trip.id.slice(0, 8)}</span>}
       subtitle={`${tDriverName(trip)} · ${trip.truck?.plateNumber || trip.carrierTruckPlate || '—'} · ${t('created_at', 'Created')}: ${trip.createdAt ? new Date(trip.createdAt).toLocaleDateString() : '—'}`}
+      headerRight={<CollabHint collab={collab} onReload={load} className="max-w-[240px]" />}
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}

@@ -4,6 +4,8 @@ import DetailDrawer from './ui/DetailDrawer';
 import AddressAutocomplete from './AddressAutocomplete';
 import CustomSelect from './CustomSelect';
 import { currencySelectOptions } from '../lib/currencyOptions';
+import CollabHint from './collab/CollabHint';
+import type { RecordCollaboration } from '../hooks/useRecordCollaboration';
 
 // Every field the client profile shows later can already be entered here, so a
 // client is created with its real payment terms instead of database defaults.
@@ -31,6 +33,8 @@ interface ClientFormDrawerProps {
   onSubmit: () => void;
   editId?: string | null;
   saving?: boolean;
+  /** Co-editing state of the client being edited; the page owns the hook. */
+  collab?: RecordCollaboration;
 }
 
 /**
@@ -46,6 +50,7 @@ export default function ClientFormDrawer({
   onSubmit,
   editId,
   saving,
+  collab,
 }: ClientFormDrawerProps) {
   const { t } = useTranslation();
 
@@ -72,6 +77,7 @@ export default function ClientFormDrawer({
         }}
         className="grid grid-cols-1 md:grid-cols-2 gap-4"
       >
+        {editId && collab && <CollabHint collab={collab} className="md:col-span-2" />}
         {/* Basic fields */}
         {[{
           key: 'name',
