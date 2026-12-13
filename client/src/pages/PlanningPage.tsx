@@ -45,6 +45,8 @@ import OrderDetailDrawer from '../components/orders/OrderDetailDrawer';
 import AdrBadge from '../components/common/AdrBadge';
 import ExcelIcon from '../components/icons/ExcelIcon';
 import { fmtMoney, fmtNumber } from '../lib/format';
+import { useAuthStore } from '../store/authStore';
+import { canSeeFinancials } from '../lib/navPermissions';
 import { buildTruckDimensionsEditUrl } from '../lib/fleetTruckDeepLink';
 import { cityWithCountry, composeAddress, composeCityLine } from '../lib/address';
 import ConsolidationWizard from '../components/ConsolidationWizard';
@@ -702,6 +704,7 @@ function TripBlock({
   lane?: number; overlapCount?: number; ordinal?: number; ordinalTotal?: number;
 }) {
   const { t } = useTranslation();
+  const showFinancials = canSeeFinancials(useAuthStore((state) => state.user));
   const pos = tripTimePosition(trip, fromDate, totalMinutes);
   if (!pos) return null;
 
@@ -750,7 +753,7 @@ function TripBlock({
     orderRefs.length ? `${t('timeline_orders_short', 'ORD')}: ${orderRefs.join(' · ')}` : null,
     cargo.weight > 0 ? `${t('capacity_weight', 'Weight')}: ${fmtNumber(cargo.weight)} kg` : null,
     cargo.pallets > 0 ? `${t('capacity_pallets', 'Pallets')}: ${cargo.pallets}` : null,
-    revenue > 0 ? `${t('revenue', 'Revenue')}: ${fmtMoney(revenue, 'EUR')}` : null,
+    showFinancials && revenue > 0 ? `${t('price', 'Price')}: ${fmtMoney(revenue, 'EUR')}` : null,
     driverName ? `${t('driver', 'Driver')}: ${driverName}` : null,
     trailerPlate ? `${t('trailer', 'Trailer')}: ${trailerPlate}` : null,
     stops.length ? `${t('timeline_stop_sequence', 'Stop sequence')}: ${stops.slice(0, 8).map((s: any, idx: number) => `${idx + 1}. ${s.city ? cityWithCountry(s.city, s.country) : (s.address || s.type || '')}`).join(' → ')}` : null,
@@ -1331,6 +1334,7 @@ function TripDetailDrawer({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const showFinancials = canSeeFinancials(useAuthStore((state) => state.user));
   const [auditEvents, setAuditEvents] = useState<any[] | null>(null);
   const [activeTab, setActiveTab] = useState<'stops' | 'orders' | 'cargo' | 'financial' | 'audit'>('stops');
   const [tripDetail, setTripDetail] = useState<any>(null);
@@ -1921,6 +1925,7 @@ function TripDetailDrawer({
             </button>
           </div>
 
+          {showFinancials && (
           <div className="flex items-center justify-between p-2 rounded-xl bg-card border border-border/70">
             <div className="flex items-center gap-2 min-w-0">
               <Euro className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1945,6 +1950,7 @@ function TripDetailDrawer({
               <span>{t('calculate_tolls', 'Calculate')}</span>
             </button>
           </div>
+          )}
         </div>
 
 
@@ -2073,7 +2079,7 @@ function TripDetailDrawer({
 
         {/* Tabs */}
         <div className="flex border-b border-border bg-surface/20 px-5 gap-5 text-xs shrink-0">
-          {[['stops',`${t('jsx_stops','Stops')} (${detailLoading ? '…' : stops.length})`,MapPin],['orders',`${t('jsx_orders','Orders')} (${detailLoading ? '…' : orders.length})`,Package],['cargo',t('cargo_ledger','Cargo ledger'),WeightKgIcon],['financial',t('financial_breakdown','Financials'),Activity],['audit',t('jsx_audit','Audit'),Clock]].map(([id,label,Icon]: any) => (
+          {([['stops',`${t('jsx_stops','Stops')} (${detailLoading ? '…' : stops.length})`,MapPin],['orders',`${t('jsx_orders','Orders')} (${detailLoading ? '…' : orders.length})`,Package],['cargo',t('cargo_ledger','Cargo ledger'),WeightKgIcon],...(showFinancials ? [['financial',t('financial_breakdown','Financials'),Activity]] : []),['audit',t('jsx_audit','Audit'),Clock]] as any[]).map(([id,label,Icon]: any) => (
             <button key={id} onClick={() => setActiveTab(id)} className={`py-3 flex items-center gap-1.5 border-b-2 transition-colors ${activeTab === id ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
               <Icon className="w-3.5 h-3.5" /><span>{label}</span>
             </button>
@@ -2501,7 +2507,7 @@ function TripDetailDrawer({
             </div>
           )}
 
-          {activeTab === 'financial' && (
+          {showFinancials && activeTab === 'financial' && (
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
@@ -2759,6 +2765,8 @@ export default function PlanningPage() {
   const lang = (i18n.language || 'en').slice(0, 2);
   const navigate = useNavigate();
   const confirm = useConfirm();
+  // Costs, margin and profit live on the Financial page only.
+  const showFinancials = canSeeFinancials(useAuthStore((state) => state.user));
 
   // ── State ──
   const [selectedDate, setSelectedDate] = useState<string>(() => dayStr(new Date()));
@@ -4442,7 +4450,7 @@ export default function PlanningPage() {
         provenance: provenanceOf(server('onTimePct')?.provenance),
       },
     ];
-    return cards;
+    return cards.filter((card) => showFinancials || card.key !== 'margin');
   })();
 
   useEffect(() => {

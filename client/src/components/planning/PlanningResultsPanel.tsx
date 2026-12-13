@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   List as ListIcon,
@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import CustomSelect from '../CustomSelect';
 import { appLocale, fmtMoney, fmtNumber } from '../../lib/format';
-import { buildTripMetrics, costBucket, minutesBetween, nameOfDriver, toMs, toNum } from '../../lib/planningResultsMetrics';
+import { buildTripMetrics, costBucket, maskFinancials, minutesBetween, nameOfDriver, toMs, toNum } from '../../lib/planningResultsMetrics';
 import { planningApi } from '../../lib/planningApi';
 import {
   drawPdfHeader, finishPdf, pdfSafe,
@@ -34,6 +34,8 @@ import { emissionUnavailableKey, fuelTypeLabel } from '../../lib/truckFuel';
 import { operationalStatusForDisplay } from '../../lib/operationalI18n';
 import { formatAppointmentInstants, OPERATIONAL_TIME_ZONE } from '../../lib/stopAppointment';
 import { formatDelay } from '../../lib/formatDuration';
+import { useAuthStore } from '../../store/authStore';
+import { canSeeFinancials } from '../../lib/navPermissions';
 
 type ViewKey = 'results' | 'route' | 'costs' | 'driver' | 'conflicts' | 'emissions';
 type ExportFormat = 'xlsx' | 'csv' | 'pdf';
@@ -51,6 +53,13 @@ interface ExportData {
 }
 
 const VIEWS: ViewKey[] = ['results', 'route', 'costs', 'driver', 'conflicts', 'emissions'];
+
+/**
+ * Cost, margin and profit columns. Without the Financial page these are not
+ * rendered at all, so a dispatcher sees the operational picture only.
+ */
+const FINANCIAL_COST_COLUMNS = new Set(['toll', 'fuelCost', 'driverCost', 'otherCost', 'totalCost', 'fixedCost', 'profit']);
+const FINANCIAL_EXPORT_KEYS = new Set(['toll', 'fuel', 'driverCost', 'other', 'totalCost', 'profit', 'fixedCost', 'costBasis']);
 
 /**
  * Consumption is quoted per 100 km (L/100 km), but the estimated energy on a
@@ -211,8 +220,17 @@ export default function PlanningResultsPanel({
   onToggleTripVisibility?: (tripId: string) => void;
 }) {
   const { t } = useTranslation();
+  const user = useAuthStore((state) => state.user);
+  // Only the administrator and accounts with the Financial page see money in
+  // planning: costs, revenue totals and profit. Everyone else sees the trip price.
+  const showFinancials = canSeeFinancials(user);
 
   const [view, setView] = useState<ViewKey>(readStoredView);
+
+  // A stored "Costs & Revenue" tab must not survive a lost financial access.
+  useEffect(() => {
+    if (!showFinancials && view === 'costs') setView('results');
+  }, [showFinancials, view]);
   const [collapsed, setCollapsed] = useState<boolean>(readStoredCollapsed);
   const [height, setHeight] = useState<number>(readStoredHeight);
   const [dragging, setDragging] = useState(false);
@@ -379,7 +397,14 @@ export default function PlanningResultsPanel({
     });
   }, [boardData?.trips, truckFilter, driverFilter, priorityFilter, searchFilter]);
 
-  const metrics = useMemo(() => trips.map(buildTripMetrics), [trips]);
+  // Without the Financial page the cost and profit values never reach the DOM.
+  const metrics = useMemo(
+    () => trips.map((trip) => {
+      const metric = buildTripMetrics(trip);
+      return showFinancials ? metric : maskFinancials(metric);
+    }),
+    [trips, showFinancials],
+  );
 
   const metricById = useMemo(() => {
     const map = new Map<string, (typeof metrics)[number]>();
@@ -398,7 +423,7 @@ export default function PlanningResultsPanel({
     });
   }, [metrics, quickFilter, statusFilterValue]);
 
-  const sortOptions = [
+  const sortOptions = ([
     { key: 'tripNumber', label: t('pr.trip', 'Trip') },
     { key: 'truckPlate', label: t('pr.truck', 'Truck') },
     { key: 'driverName', label: t('pr.driver', 'Driver') },
@@ -410,7 +435,7 @@ export default function PlanningResultsPanel({
     { key: 'revenue', label: t('pr.revenue', 'Revenue') },
     { key: 'profit', label: t('pr.profit', 'Profit') },
     { key: 'utilizationPct', label: t('pr.utilization', 'Utilization') },
-  ];
+  ] as Array<{ key: string; label: string }>).filter((option) => showFinancials || !FINANCIAL_COST_COLUMNS.has(option.key));
 
   const displayMetrics = useMemo(() => {
     const list = [...quickFilteredMetrics];
@@ -779,7 +804,7 @@ export default function PlanningResultsPanel({
           { key: 'driverCost', label: t('pr.driver_cost', 'Driver cost'), align: 'right' },
           { key: 'other', label: t('pr.other_costs', 'Other costs'), align: 'right' },
           { key: 'totalCost', label: t('pr.total_cost', 'Total cost'), align: 'right' },
-          { key: 'revenue', label: t('pr.revenue', 'Revenue'), align: 'right' },
+          { key: 'revenue', label: showFinancials ? t('pr.revenue', 'Revenue') : t('price', 'Price'), align: 'right' },
           { key: 'profit', label: t('pr.profit', 'Profit'), align: 'right' },
           { key: 'costBasis', label: t('up_res_cost_basis', 'Cost basis') },
           { key: 'emptyKm', label: t('pr.empty_km', 'Empty km'), align: 'right' },
@@ -789,7 +814,7 @@ export default function PlanningResultsPanel({
           { key: 'fixedCost', label: t('pr_fixed_cost', 'Fixed cost/trip'), align: 'right' },
           { key: 'currency', label: t('pr.currency', 'Currency') },
           { key: 'status', label: t('pr.status', 'Status') },
-        ];
+        ].filter((header) => showFinancials || !FINANCIAL_EXPORT_KEYS.has(header.key));
         const rows = metrics.map((m) => ({
           trip: m.tripNumber,
           truck: m.truckPlate,
@@ -1069,6 +1094,7 @@ export default function PlanningResultsPanel({
       tachoByDriver,
       partialAggregate,
       totals.totalCost,
+      showFinancials,
     ],
   );
 
@@ -1157,7 +1183,7 @@ export default function PlanningResultsPanel({
     }
   }, [selected, costRecalculating, onRefresh, t]);
 
-  const viewOptions = [
+  const viewOptions = ([
     {
       value: 'results',
       label: (
@@ -1212,7 +1238,7 @@ export default function PlanningResultsPanel({
         </span>
       ),
     },
-  ];
+  ] as Array<{ value: ViewKey; label: ReactNode }>).filter((option) => showFinancials || option.value !== 'costs');
 
   const thBase =
     'sticky top-0 z-10 bg-surface px-2.5 py-2 text-[9px] font-black uppercase tracking-wider text-text-secondary border-b border-border whitespace-nowrap';
@@ -1246,7 +1272,7 @@ export default function PlanningResultsPanel({
     { key: 'driverCost', index: 15, label: t('pr.driver_cost', 'Driver cost') },
     { key: 'otherCost', index: 16, label: t('pr.other_costs', 'Other costs') },
     { key: 'totalCost', index: 17, label: t('pr.total_cost', 'Total cost') },
-    { key: 'revenue', index: 18, label: t('pr.revenue', 'Revenue') },
+    { key: 'revenue', index: 18, label: showFinancials ? t('pr.revenue', 'Revenue') : t('price', 'Price') },
     { key: 'profit', index: 19, label: t('pr.profit', 'Profit') },
     { key: 'emptyKm', index: 20, label: t('pr.empty_km', 'Empty km') },
     { key: 'utilizationPct', index: 21, label: t('pr.utilization', 'Utilization') },
@@ -1257,7 +1283,7 @@ export default function PlanningResultsPanel({
   ];
 
   const hiddenColumnCss = resultColumns
-    .filter((column) => visibleColumns[column.key] === false)
+    .filter((column) => visibleColumns[column.key] === false || (!showFinancials && FINANCIAL_COST_COLUMNS.has(column.key)))
     .map((column) => `.pr-results-table tr > *:nth-child(${column.index}){display:none}`)
     .join('\n');
 
@@ -1390,7 +1416,7 @@ export default function PlanningResultsPanel({
                   { key: 'revenue', label: t('pr.revenue', 'Revenue'), format: (value: any, currency: string) => (value === null ? '—' : fmtMoney(value, currency)) },
                   { key: 'profit', label: t('pr.profit', 'Profit'), format: (value: any, currency: string) => (value === null ? '—' : fmtMoney(value, currency)) },
                   { key: 'utilizationPct', label: t('pr.utilization', 'Utilization'), format: (value: any) => (value === null ? '—' : `${fmtNumber(value, 0)}%`) },
-                ].map((row) => (
+                ].filter((row) => showFinancials || !['toll', 'totalCost', 'profit'].includes(row.key)).map((row) => (
                   <tr key={row.key} className="border-t border-border/40">
                     <td className="px-2 py-1 text-[10px] font-bold text-text-secondary">{row.label}</td>
                     {compareMetrics.map((metric) => (
@@ -1427,7 +1453,7 @@ export default function PlanningResultsPanel({
               <th className={thR}>{t('pr.driver_cost', 'Driver cost')}</th>
               <th className={thR}>{t('pr.other_costs', 'Other costs')}</th>
               <th className={thR}>{t('pr.total_cost', 'Total cost')}</th>
-              <th className={thR}>{t('pr.revenue', 'Revenue')}</th>
+              <th className={thR}>{showFinancials ? t('pr.revenue', 'Revenue') : t('price', 'Price')}</th>
               <th className={thR}>{t('pr.profit', 'Profit')}</th>
               <th className={thR}>{t('pr.empty_km', 'Empty km')}</th>
               <th className={thR}>{t('pr.utilization', 'Utilization')}</th>

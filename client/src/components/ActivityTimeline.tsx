@@ -2,6 +2,22 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, ChevronDown, ArrowRight, History } from 'lucide-react';
 import api from '../lib/api';
+import { useAuthStore } from '../store/authStore';
+import { canSeeFinancials } from '../lib/navPermissions';
+
+/** Cost, margin and profit changes belong to the Financial page only. */
+const FINANCIAL_FIELDS = new Set([
+  'estimatedCost',
+  'estimatedProfit',
+  'estimatedCostBreakdown',
+  'totalCost',
+  'profit',
+  'profitMargin',
+  'margin',
+  'revenue',
+  'tollCost',
+  'basePrice',
+]);
 
 export default function ActivityTimeline({
   entityType,
@@ -21,6 +37,7 @@ export default function ActivityTimeline({
   relatedTripId?: string;
 }) {
   const { t, i18n } = useTranslation();
+  const showFinancials = canSeeFinancials(useAuthStore((state) => state.user));
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -382,7 +399,7 @@ export default function ActivityTimeline({
 
                     {log.action === 'STOP_UPDATED' && Array.isArray(log.details?.changes) && log.details.changes.length > 0 && (
                       <div className="mt-1.5 space-y-1 bg-surface/70 dark:bg-card/70 p-2 rounded-lg border border-border/60">
-                        {log.details.changes.map((change: any, changeIdx: number) => (
+                        {log.details.changes.filter((change: any) => showFinancials || !FINANCIAL_FIELDS.has(String(change?.field || ''))).map((change: any, changeIdx: number) => (
                           <div key={`${change.field}-${changeIdx}`} className="text-[11px] flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-text-primary">{getFieldLabel(change.field)}:</span>
                             <span className="text-text-secondary bg-surface dark:bg-card px-2 py-0.5 rounded border border-border/70 text-[11px] font-medium">
@@ -399,6 +416,7 @@ export default function ActivityTimeline({
 
                     {log.action === 'UPDATED' && log.details?.changes && Object.keys(log.details.changes).length > 0 ? (() => {
                       const validChanges = Object.entries(log.details.changes).filter(([field, change]: [string, any]) => {
+                        if (!showFinancials && FINANCIAL_FIELDS.has(field)) return false;
                         return formatVal(field, change?.old) !== formatVal(field, change?.new);
                       });
                       if (validChanges.length === 0) return null;

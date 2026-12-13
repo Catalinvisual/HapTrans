@@ -113,6 +113,22 @@ export function canSection(user: UserLike, legacyKey: string, moduleKey: string)
   return false;
 }
 
+/**
+ * Cost, margin, revenue totals and profit are company financials.
+ *
+ * Only the administrator and the accounts explicitly given the Financial page
+ * see them. Everyone else works with the single price of an order or a trip.
+ * The server applies the same rule to the data it sends (see the finance mask
+ * interceptor), so the numbers are not merely hidden on screen.
+ */
+export function canSeeFinancials(user: UserLike): boolean {
+  const role = String(user?.role || '').toLowerCase();
+  if (role === 'admin') return true;
+  if (role === 'driver') return false;
+  const ap = user?.allowedPages;
+  return Array.isArray(ap) && ap.includes('financial');
+}
+
 export function filterNavItems(user: UserLike, navItems: NavItem[]): NavItem[] {
   return navItems.filter(item => canModule(user, item.key));
 }

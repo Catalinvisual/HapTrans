@@ -16,6 +16,8 @@ import { orderStatusDisplay } from '../lib/orderStatus';
 import { describeWallClockAppointment } from '../lib/stopAppointment';
 import { composeAddress } from '../lib/address';
 import TripEtaPanel, { useTripLiveEta } from '../components/eta/TripEtaPanel';
+import { useAuthStore } from '../store/authStore';
+import { canSeeFinancials } from '../lib/navPermissions';
 export default function OrderDetailsPage() {
   const {
     id
@@ -29,6 +31,9 @@ export default function OrderDetailsPage() {
   const [order, setOrder] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
+  // Cost and profit are company financials; the price stays for everyone.
+  const user = useAuthStore((s) => s.user);
+  const showFinancials = canSeeFinancials(user);
   const { eta, loading: etaLoading, failed: etaFailed, reload: reloadEta } = useTripLiveEta(
     order?.trip?.id || order?.tripId,
   );
@@ -86,7 +91,7 @@ export default function OrderDetailsPage() {
 
       {/* Tabs */}
       <div className="flex border-b border-border gap-6">
-        {['overview', 'financials', 'timeline'].map(tab => <button key={tab} onClick={() => setActiveTab(tab)} className={`pb-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
+        {(showFinancials ? ['overview', 'financials', 'timeline'] : ['overview', 'timeline']).map(tab => <button key={tab} onClick={() => setActiveTab(tab)} className={`pb-3 font-semibold text-sm border-b-2 transition-colors ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}>
             {tab.charAt(0).toUpperCase() + tab.slice(1)}
           </button>)}
       </div>
@@ -273,7 +278,7 @@ export default function OrderDetailsPage() {
           );
         })()}
 
-        {activeTab === 'financials' && <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {activeTab === 'financials' && showFinancials && <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="card p-5 border-l-4 border-l-blue-500">
               <h4 className="text-sm text-text-secondary font-bold uppercase tracking-wider">{t("jsx_revenuePrice")}</h4>
               <p className="text-3xl font-black mt-2">{fmtMoney(order.price || 0, order.currency || 'EUR')}</p>

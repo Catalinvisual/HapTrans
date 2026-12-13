@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
@@ -53,6 +54,7 @@ import { AgendaModule } from './agenda/agenda.module';
 import { EmissionsModule } from './emissions/emissions.module';
 import { PricingModule } from './pricing/pricing.module';
 import { CollabModule } from './collab/collab.module';
+import { FinanceMaskInterceptor } from './common/finance-mask.interceptor';
 
 @Module({
   imports: [
@@ -135,6 +137,11 @@ import { CollabModule } from './collab/collab.module';
     CollabModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // Registered globally: no response carries cost or profit to an account
+    // that has no financial access.
+    { provide: APP_INTERCEPTOR, useClass: FinanceMaskInterceptor },
+  ],
 })
 export class AppModule {}

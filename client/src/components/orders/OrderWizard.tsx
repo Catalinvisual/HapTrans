@@ -22,6 +22,8 @@ import AdvanceStopAction from '../trips/AdvanceStopAction';
 import { normalizeTransportType } from '../../lib/transportType';
 import { COST_ESTIMATE, MISSING_FIELDS, translateMissing, useCompactT } from '../../lib/financeExtraI18n';
 import { currencyPlainOptions } from '../../lib/currencyOptions';
+import { useAuthStore } from '../../store/authStore';
+import { canSeeFinancials } from '../../lib/navPermissions';
 export interface OrderWizardPrefill {
   pickupAddress?: string;
   deliveryAddress?: string;
@@ -311,6 +313,10 @@ export default function OrderWizard({
     return STEP_TITLES[step.titleKey]?.[language] || step.fallbackTitle;
   };
   const [loading, setLoading] = useState(false);
+  // The cost estimator shows company costs and profit, so it is financial data.
+  // Accounts without Financial access see the order price only.
+  const user = useAuthStore((s) => s.user);
+  const showFinancials = canSeeFinancials(user);
   const [clients, setClients] = useState<any[]>([]);
   // Stops of the trip that carries this order. They stay read-only here: the
   // footer only advances the next checkpoint the driver app reports.
@@ -2270,7 +2276,7 @@ export default function OrderWizard({
               </div>
 
               {/* ============ COST ESTIMATOR ============ */}
-              {!isPortal && (
+              {!isPortal && showFinancials && (
               <div className="mt-4 bg-gradient-to-br from-blue-950/5 to-primary/5 border border-primary/20 rounded-2xl p-5">
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
                   <h3 className="font-bold text-base flex items-center gap-2 text-text-primary">
@@ -2544,7 +2550,7 @@ export default function OrderWizard({
           </div>
           <div className="flex gap-3 items-center flex-wrap">
             {/* Unprofitable warning banner in footer */}
-            {currentStep === STEPS.length - 1 && costEstimate && costEstimate.profit < 0 && (
+            {currentStep === STEPS.length - 1 && showFinancials && costEstimate && costEstimate.profit < 0 && (
               <label className="flex items-center gap-1.5 cursor-pointer text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-300 rounded-md px-2 py-1.5">
                 <input type="checkbox" checked={confirmedUnprofitable} onChange={e => setConfirmedUnprofitable(e.target.checked)} className="checkbox !w-3.5 !h-3.5" />
                 <AlertTriangle className="w-3 h-3" />

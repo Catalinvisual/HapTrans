@@ -35,6 +35,8 @@ import { orderIsAdr, tripIsAdr } from '../lib/adrDetect';
 import { driverDisplayName } from '../lib/driverName';
 import TripEtaPanel, { StopEtaLine, etaStopForStop, useTripLiveEta } from '../components/eta/TripEtaPanel';
 import toast from 'react-hot-toast';
+import { useAuthStore } from '../store/authStore';
+import { canSeeFinancials } from '../lib/navPermissions';
 
 const TRIP_STATUSES = [
   'PLANNING', 'ACCEPTED', 'EN_ROUTE_TO_PICKUP', 'ARRIVED_AT_PICKUP', 'LOADING',
@@ -86,6 +88,11 @@ function sortValue(trip: any, key: string): any {
 export default function TripsPage({ embeddedClientId }: { embeddedClientId?: string }) {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language || 'en').slice(0, 2);
+  // Cost, revenue totals and profit are company financials: only the admin and
+  // the accounts given the Financial page see them. Everyone else gets the
+  // single price of a trip and nothing more.
+  const currentUser = useAuthStore((s) => s.user);
+  const showFinancials = canSeeFinancials(currentUser);
   const navigate = useNavigate();
   const [trips, setTrips] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -205,7 +212,7 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
     { key: 'completed', label: t('kpi_completed', 'Completed'), value: completedCount, color: '#22c55e', icon: CheckIcon, active: filters.status === 'COMPLETED', onClick: () => setFilters(f => ({ ...f, status: 'COMPLETED' })) },
     { key: 'revenue', label: t('kpi_revenue', 'Revenue'), value: fmtMoney(totals.revenue), color: '#f97316', icon: Banknote },
     { key: 'profit', label: t('kpi_profit', 'Profit'), value: fmtMoney(totals.profit), color: totals.profit >= 0 ? '#22c55e' : '#ef4444', icon: Wallet },
-  ];
+  ].filter((item) => showFinancials || (item.key !== 'revenue' && item.key !== 'profit'));
 
   const hasActiveFilters = filters.status !== 'all' || filters.truck !== 'all' || filters.driver !== 'all' || filters.dateFrom || filters.dateTo || !!search.trim();
 
@@ -258,9 +265,13 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
     { key: 'distanceKm', label: 'Km', transform: (v: any) => Number(v || 0) },
     { key: 'pallets', label: 'Pallets', transform: (_v: any, tr: any) => tPallets(tr) },
     { key: 'weight', label: 'Weight (kg)', transform: (_v: any, tr: any) => Math.round(tWeight(tr)) },
-    { key: 'revenue', label: 'Revenue', transform: (_v: any, tr: any) => Number(tRevenue(tr)) },
-    { key: 'cost', label: 'Cost', transform: (_v: any, tr: any) => Number(tCost(tr) + tExtraCost(tr)) },
-    { key: 'profit', label: 'Profit', transform: (_v: any, tr: any) => Number(tProfit(tr)) },
+    { key: 'revenue', label: showFinancials ? 'Revenue' : 'Price', transform: (_v: any, tr: any) => Number(tRevenue(tr)) },
+    ...(showFinancials
+      ? [
+          { key: 'cost', label: 'Cost', transform: (_v: any, tr: any) => Number(tCost(tr) + tExtraCost(tr)) },
+          { key: 'profit', label: 'Profit', transform: (_v: any, tr: any) => Number(tProfit(tr)) },
+        ]
+      : []),
   ];
 
   const openExport = (rows: any[]) => {
@@ -341,7 +352,7 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
     { key: 'distance', label: t('km', 'Km'), sortable: true, align: 'right', className: 'min-w-[62px]', render: tr => (
       <span className="font-semibold text-[12px] whitespace-nowrap">{tr.distanceKm ? fmtKm(tr.distanceKm) : '—'}</span>
     ) },
-    { key: 'revenue', label: t('revenue', 'Revenue'), sortable: true, align: 'right', className: 'min-w-[88px]', render: tr => <span className="font-semibold text-[12px] whitespace-nowrap">{fmtMoney(tRevenue(tr))}</span> },
+    { key: 'revenue', label: showFinancials ? t('revenue', 'Revenue') : t('price', 'Price'), sortable: true, align: 'right', className: 'min-w-[88px]', render: tr => <span className="font-semibold text-[12px] whitespace-nowrap">{fmtMoney(tRevenue(tr))}</span> },
     { key: 'cost', label: t('cost', 'Cost'), sortable: true, align: 'right', className: 'min-w-[84px]', render: tr => <span className="text-text-secondary text-[12px] whitespace-nowrap">{fmtMoney(tCost(tr) + tExtraCost(tr))}</span> },
     { key: 'profit', label: t('profit', 'Profit'), sortable: true, align: 'right', className: 'min-w-[84px]', render: tr => {
       const p = tProfit(tr);
@@ -382,15 +393,19 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
         </button>
       </div>
     ) },
-  ];
+  ].filter((column) => showFinancials || (column.key !== 'cost' && column.key !== 'profit'));
 
   const footerCells = [
     <td key="total" colSpan={4} className="px-3 py-2 text-[11px] font-bold uppercase text-text-secondary">{t('total', 'Total')} · {filtered.length} {t('trips', 'trips')}</td>,
     <td key="cargo" className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap"><span className="inline-flex items-center gap-1"><PalletIcon className="w-3.5 h-3.5" />{fmtNumber(totals.pallets)} {t('pallets', 'pal')} / {fmtNumber(Math.round(totals.distance))} km</span></td>,
     <td key="distance" className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">{fmtNumber(Math.round(totals.distance))} km</td>,
     <td key="revenue" className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">{fmtMoney(totals.revenue)}</td>,
-    <td key="cost" className="px-3 py-2 text-right text-xs font-bold text-text-secondary whitespace-nowrap">{fmtMoney(totals.cost)}</td>,
-    <td key="profit" className={`px-3 py-2 text-right text-xs font-black whitespace-nowrap ${totals.profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{fmtMoney(totals.profit)}</td>,
+    ...(showFinancials
+      ? [
+          <td key="cost" className="px-3 py-2 text-right text-xs font-bold text-text-secondary whitespace-nowrap">{fmtMoney(totals.cost)}</td>,
+          <td key="profit" className={`px-3 py-2 text-right text-xs font-black whitespace-nowrap ${totals.profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{fmtMoney(totals.profit)}</td>,
+        ]
+      : []),
     <td key="status" className="px-3 py-2"></td>,
     <td key="actions" className="px-3 py-2"></td>
   ];
@@ -554,6 +569,9 @@ interface TripDetailDrawerProps {
 function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDrawerProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  // Same rule as the list: costs, revenue totals and profit stay in Financial.
+  const drawerUser = useAuthStore((s) => s.user);
+  const showFinancials = canSeeFinancials(drawerUser);
   const [trip, setTrip] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -646,20 +664,27 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
           <StatusBadge type="trip" status={operationalStatusForDisplay(trip)} label={t(operationalStatusKey(trip), operationalStatusForDisplay(trip)) as string} size="md" />
         </div>
         <TripEtaPanel eta={eta} loading={etaLoading} failed={etaFailed} onRefresh={reloadEta} tripId={trip.id} />
-        <div className="grid grid-cols-3 gap-3">
+        {showFinancials ? (
+          <div className="grid grid-cols-3 gap-3">
+            <div className="bg-surface/40 rounded-xl p-3 border border-border">
+              <div className="text-[10px] font-bold uppercase text-text-secondary">{t('revenue', 'Revenue')}</div>
+              <div className="text-lg font-black text-primary">{fmtMoney(revenue)}</div>
+            </div>
+            <div className="bg-surface/40 rounded-xl p-3 border border-border">
+              <div className="text-[10px] font-bold uppercase text-text-secondary">{t('cost', 'Cost')}</div>
+              <div className="text-lg font-black text-text-primary">{fmtMoney(cost + extraCost)}</div>
+            </div>
+            <div className="bg-surface/40 rounded-xl p-3 border border-border">
+              <div className="text-[10px] font-bold uppercase text-text-secondary">{t('profit', 'Profit')}</div>
+              <div className={`text-lg font-black ${profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{isNaN(profit) ? fmtMoney(0) : fmtMoney(profit)}</div>
+            </div>
+          </div>
+        ) : (
           <div className="bg-surface/40 rounded-xl p-3 border border-border">
-            <div className="text-[10px] font-bold uppercase text-text-secondary">{t('revenue', 'Revenue')}</div>
+            <div className="text-[10px] font-bold uppercase text-text-secondary">{t('price', 'Price')}</div>
             <div className="text-lg font-black text-primary">{fmtMoney(revenue)}</div>
           </div>
-          <div className="bg-surface/40 rounded-xl p-3 border border-border">
-            <div className="text-[10px] font-bold uppercase text-text-secondary">{t('cost', 'Cost')}</div>
-            <div className="text-lg font-black text-text-primary">{fmtMoney(cost + extraCost)}</div>
-          </div>
-          <div className="bg-surface/40 rounded-xl p-3 border border-border">
-            <div className="text-[10px] font-bold uppercase text-text-secondary">{t('profit', 'Profit')}</div>
-            <div className={`text-lg font-black ${profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{isNaN(profit) ? fmtMoney(0) : fmtMoney(profit)}</div>
-          </div>
-        </div>
+        )}
         <div>
           <div className="text-[10px] font-bold uppercase text-text-secondary mb-1">{t('trip_details', 'Trip details')}</div>
           <Row icon={<Truck className="w-3 h-3" />} label={t('truck', 'Truck')} value={trip.truck?.plateNumber || trip.carrierTruckPlate || '—'} />
@@ -672,7 +697,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
           <Row icon={<Activity className="w-3 h-3" />} label={t('actual_departure', 'Actual departure')} value={trip.actualDeparture ? new Date(trip.actualDeparture).toLocaleString() : '—'} />
           <Row icon={<Activity className="w-3 h-3" />} label={t('actual_arrival', 'Actual arrival')} value={trip.actualArrival ? new Date(trip.actualArrival).toLocaleString() : '—'} />
           <Row icon={<Gauge className="w-3 h-3" />} label={t('distance', 'Distance')} value={distance ? fmtKm(distance) : '—'} />
-          <Row icon={<Coins className="w-3 h-3" />} label={t('tolls', 'Tolls')} value={Number(trip.tollCost || 0) ? fmtMoney(trip.tollCost) : '—'} />
+          {showFinancials && <Row icon={<Coins className="w-3 h-3" />} label={t('tolls', 'Tolls')} value={Number(trip.tollCost || 0) ? fmtMoney(trip.tollCost) : '—'} />}
           <Row icon={<Calendar className="w-3 h-3" />} label={t('created_at', 'Created')} value={trip.createdAt ? new Date(trip.createdAt).toLocaleString() : '—'} />
         </div>
         {(trip.fleetType && trip.fleetType !== 'own_fleet') || trip.carrierName ? (
@@ -696,7 +721,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
                   <span className="font-semibold text-text-primary">{trip.carrierName}</span>
                 </div>
               )}
-              {trip.carrierRate != null && (
+              {showFinancials && trip.carrierRate != null && (
                 <div>
                   <span className="font-bold">{t('agreed_rate', 'Agreed rate')}:</span>{' '}
                   <span className="font-semibold text-text-primary">
@@ -844,12 +869,14 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
             })}
             {(!trip.orders || trip.orders.length === 0) && <tr><td colSpan={3} className="px-3 py-8 text-center text-sm text-text-secondary">{t('no_orders', 'No orders attached')}</td></tr>}
           </tbody>
-          <tfoot>
-            <tr className="bg-surface/50 border-t border-border">
-              <td className="px-3 py-2.5 text-[11px] font-bold uppercase text-text-secondary" colSpan={2}>{t('total_revenue', 'Total revenue')}</td>
-              <td className="px-3 py-2.5 text-right text-[12px] font-black text-primary">{fmtMoney(revenue)}</td>
-            </tr>
-          </tfoot>
+          {showFinancials && (
+            <tfoot>
+              <tr className="bg-surface/50 border-t border-border">
+                <td className="px-3 py-2.5 text-[11px] font-bold uppercase text-text-secondary" colSpan={2}>{t('total_revenue', 'Total revenue')}</td>
+                <td className="px-3 py-2.5 text-right text-[12px] font-black text-primary">{fmtMoney(revenue)}</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     ) },
@@ -926,7 +953,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
       title={<span className="flex items-center gap-2"><Truck className="w-4 h-4 text-primary" />{trip.tripNumber || trip.id.slice(0, 8)}</span>}
       subtitle={`${tDriverName(trip)} · ${trip.truck?.plateNumber || trip.carrierTruckPlate || '—'} · ${t('created_at', 'Created')}: ${trip.createdAt ? new Date(trip.createdAt).toLocaleDateString() : '—'}`}
       headerRight={<CollabHint collab={collab} onReload={load} className="max-w-[240px]" />}
-      tabs={tabs}
+      tabs={showFinancials ? tabs : tabs.filter((tab) => tab.key !== 'financials')}
       activeTab={activeTab}
       onTabChange={setActiveTab}
       footer={
