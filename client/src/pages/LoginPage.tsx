@@ -68,6 +68,14 @@ export default function LoginPage() {
           ? "Erreur d'authentification : L'adresse e-mail ou le mot de passe entré est incorrect. Veuillez vérifier vos identifiants et réessayer."
           : 'Eroare de autentificare: Emailul sau parola introduse sunt incorecte. Te rugăm să verifici datele și să încerci din nou.';
 
+      // An expired password is not a wrong password: say what to do next.
+      if (err.response?.data?.code === 'PASSWORD_EXPIRED') {
+        const expiredMsg = t('pwd_expired_login', 'This account password has expired. Ask an administrator for a new password.');
+        setErrorMessage(expiredMsg);
+        toast.error(expiredMsg);
+        return;
+      }
+
       const finalMsg = displayMsg || defaultMsg;
       setErrorMessage(finalMsg);
       toast.error(finalMsg);

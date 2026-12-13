@@ -48,7 +48,16 @@ export class UsersController {
       delete (dto as any).allowedPages;
       delete (dto as any).isActive;
     }
-    return this.service.update(id, dto);
+    // A user who changes their own password is not asked to change it again.
+    return this.service.update(id, dto, req.user.id === id);
+  }
+
+  @Post(':id/reset-password')
+  resetPassword(@Param('id') id: string, @Request() req: any) {
+    if (req.user.role !== 'admin') {
+      throw new ForbiddenException('Only administrators can reset a password.');
+    }
+    return this.service.resetPassword(id);
   }
 
   @Post(':id/revoke-sessions')

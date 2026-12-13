@@ -14,6 +14,7 @@ import type { CompanySettings } from '../store/settingsStore';
 import { saveCompanySettings } from '../store/settingsStore';
 import PricingRulesSettings from '../components/settings/PricingRulesSettings';
 import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
+import { isStrongPassword } from '../lib/passwordPolicy';
 export default function SettingsPage() {
   const {
     t,
@@ -127,6 +128,12 @@ export default function SettingsPage() {
     if (logoInputRef.current) logoInputRef.current.value = '';
   };
   const handleSave = async () => {
+    // The server enforces the same rule; this stops a round trip for a typo.
+    // The administrator account is exempt, like the server rule.
+    if (newPassword && user?.role !== 'admin' && !isStrongPassword(newPassword)) {
+      toast.error(t('pwd_err_rules', 'The password does not meet the rules above.'));
+      return;
+    }
     try {
       if (user) {
         const updatePayload: any = {

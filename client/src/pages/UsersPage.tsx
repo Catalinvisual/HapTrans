@@ -24,6 +24,7 @@ import { useTableShortcuts } from '../hooks/useTableShortcuts';
 import KpiStrip from '../components/ui/KpiStrip';
 import DataTable from '../components/ui/DataTable';
 import CollabHint from '../components/collab/CollabHint';
+import { generatePolicyPassword, isStrongPassword } from '../lib/passwordPolicy';
 import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 
 type UserForm = {
@@ -134,18 +135,19 @@ export default function UsersPage() {
   };
 
   const generatePassword = () => {
-    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+';
-    let pass = '';
-    for (let i = 0; i < 12; i++) {
-      pass += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setForm(prev => ({ ...prev, password: pass }));
+    // Always satisfies the policy the server enforces.
+    setForm(prev => ({ ...prev, password: generatePolicyPassword() }));
     toast.success(t('passwordGenerated'));
   };
 
+  const passwordWeak = Boolean(form.password) && !isStrongPassword(form.password);
+
   const accountValid = (() => {
     const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
-    const passwordValid = editId ? (!form.password || form.password.length >= 8) : form.password.length >= 8;
+    // A saved user with an empty field keeps the password they already have.
+    const passwordValid = editId
+      ? (!form.password || isStrongPassword(form.password))
+      : isStrongPassword(form.password);
     return form.name.trim().length >= 2 && emailValid && passwordValid;
   })();
 
@@ -259,22 +261,27 @@ export default function UsersPage() {
   };
 
   const handleResetPassword = (u: any) => {
-    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+';
-    let newPass = '';
-    for (let i = 0; i < 12; i++) {
-      newPass += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setResetPasswordUser({ user: u, newPass });
+    setResetPasswordUser({ user: u });
   };
 
   const executeResetPassword = async () => {
     if (!resetPasswordUser) return;
     try {
-      await api.patch(`/users/${resetPasswordUser.user.id}`, {
-        password: resetPasswordUser.newPass,
-      });
-      navigator.clipboard.writeText(resetPasswordUser.newPass);
-      toast.success(`${t('passwordResetSuccess')}${resetPasswordUser.newPass} (clipboard)`);
+      // The server generates the password, so it always meets the policy and
+      // the account is marked to choose a new one at the first sign-in.
+      const { data } = await api.post(`/users/${resetPasswordUser.user.id}/reset-password`);
+      const password = String(data?.password || '');
+      if (password) {
+        try {
+          await navigator.clipboard.writeText(password);
+        } catch {
+          // Clipboard permission is optional; the password is in the message.
+        }
+        toast.success(`${t('pwd_generated_copied')} ${password}`, { duration: 15000 });
+      } else {
+        toast.success(t('passwordResetSuccess'));
+      }
+      load();
     } catch {
       toast.error(t('passwordResetError'));
     } finally {
@@ -488,8 +495,9 @@ export default function UsersPage() {
                       <Key className="w-4 h-4" />
                     </button>
                   </div>
-                  <p className="text-[10px] text-text-secondary mt-1">
-                    {editId ? t('users_password_keep_hint') : t('users_password_hint')}
+                  {/* The rule the server enforces, shown while typing. */}
+                  <p className={`text-[10px] mt-1 font-semibold ${passwordWeak ? 'text-error' : 'text-text-secondary'}`}>
+                    {t('pwd_policy_hint')}
                   </p>
                 </div>
                 <div>
@@ -909,7 +917,7 @@ export default function UsersPage() {
       onClose={() => setResetPasswordUser(null)}
       onConfirm={executeResetPassword}
       title={t('reset_password_title')}
-      message={resetPasswordUser ? t('reset_password_confirm', { name: resetPasswordUser.user.name, pass: resetPasswordUser.newPass }) : ''}
+      message={resetPasswordUser ? t('pwd_reset_notice', { name: resetPasswordUser.user.name }) : ''}
       confirmText={t('reset_password_btn')}
       type="warning"
     />

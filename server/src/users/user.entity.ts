@@ -66,6 +66,20 @@ export class User {
   @Column({ default: true })
   isActive: boolean;
 
+  /**
+   * Start of the 90-day password validity. Kept next to the hash so the office
+   * can see when an account has to renew its password.
+   */
+  @Column({ type: 'timestamp', nullable: true })
+  passwordChangedAt: Date | null;
+
+  /**
+   * Set when an administrator issues a temporary password: the owner must pick
+   * a new one at the first sign-in.
+   */
+  @Column({ type: 'boolean', default: false })
+  mustChangePassword: boolean;
+
   @Column({ type: 'uuid', nullable: true })
   companyId: string | null;
 

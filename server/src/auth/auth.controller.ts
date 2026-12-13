@@ -79,6 +79,8 @@ export class AuthController {
     return res.json({
       access_token: result.accessToken,
       user: result.user,
+      // Age of the password, so the TMS can ask for a renewal right away.
+      password: result.password,
       refresh_token: result.refreshToken,
       refresh_token_expires_at: result.expiresAt.toISOString(),
     });
@@ -171,6 +173,12 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   getMe(@Request() req: any) {
     return req.user;
+  }
+
+  @Get('password-status')
+  @UseGuards(JwtAuthGuard)
+  passwordStatus(@Request() req: any) {
+    return this.authService.passwordStatus(req.user.id);
   }
 
   @Post('change-password')

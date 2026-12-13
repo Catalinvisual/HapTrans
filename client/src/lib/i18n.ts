@@ -20,6 +20,7 @@ import { orderInvoiceResources } from './orderInvoiceI18n';
 import { dashboardResources } from './dashboardI18n';
 import { dashboardProResources } from './dashboardProI18n';
 import { usersPageResources } from './usersI18n';
+import { passwordResources } from './passwordI18n';
 import { usersRolesResources } from './usersRolesI18n';
 import { helpResources } from './help';
 import { agendaResources } from './agendaI18n';
@@ -11296,6 +11297,12 @@ for (const lng of Object.keys(langOverrides)) {
 for (const lng of Object.keys(usersPageResources)) {
   if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
   Object.assign((resources as any)[lng].translation, usersPageResources[lng]);
+}
+
+// Password lifecycle: renewal popup, policy hint and the expired sign-in message.
+for (const lng of Object.keys(passwordResources)) {
+  if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
+  Object.assign((resources as any)[lng].translation, passwordResources[lng]);
 }
 
 // Job roles and page-group labels for the account wizard.

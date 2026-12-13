@@ -20,6 +20,7 @@ import ConfirmModal from './ConfirmModal';
 import KeyboardCursor from './KeyboardCursor';
 import { navItems, filterNavItems, canSection, canModule } from '../lib/navPermissions';
 import { getRealtimeSocket } from '../lib/realtime';
+import PasswordRenewalSheet from './password/PasswordRenewalSheet';
 
 let deferredPrompt: any = null;
 let installPromptListeners: Function[] = [];
@@ -1162,6 +1163,10 @@ export default function Layout() {
         isOpen={isSearchOpen} 
         onClose={() => setIsSearchOpen(false)} 
       />
+
+      {/* Password renewal: opens by itself inside the last 7 days, and on the
+          first sign-in after an administrator reset. */}
+      <PasswordRenewalSheet />
 
       <ConfirmModal
         isOpen={isLogoutModalOpen}

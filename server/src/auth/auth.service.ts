@@ -5,6 +5,11 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { User, UserRole } from '../users/user.entity';
+import {
+  passwordPolicyApplies,
+  passwordProblems,
+  passwordState,
+} from './password-policy';
 import { Driver } from '../drivers/driver.entity';
 import { Session } from './entities/session.entity';
 
@@ -104,7 +109,24 @@ export class AuthService {
     if (!valid) {
       throw new UnauthorizedException('Emailul sau parola introduse sunt incorecte.');
     }
-    
+
+    // A password older than 90 days cannot sign in: the office must ask an
+    // administrator for a new one. The rule never applies to admin or drivers.
+    const state = passwordState(user);
+    if (state.expired) {
+      throw new UnauthorizedException({
+        code: 'PASSWORD_EXPIRED',
+        message: 'Parola acestui cont a expirat. Cere administratorului o parolă nouă.',
+      });
+    }
+    // Accounts created before this rule have no date yet: their 90 days start
+    // now instead of ending today.
+    if (!state.exempt && !user.passwordChangedAt) {
+      await this.usersRepo
+        .update(user.id, { passwordChangedAt: new Date() } as any)
+        .catch(() => undefined);
+    }
+
     return this.createSessionAndTokens(user, deviceInfo, ipAddress, client);
   }
 
@@ -165,6 +187,8 @@ export class AuthService {
         language: user.language,
         allowedPages: user.allowedPages || [],
       },
+      // The TMS opens the renewal popup from this, right after sign-in.
+      password: passwordState(user),
       expiresAt: sessionExpiry,
     };
   }
@@ -315,15 +339,38 @@ export class AuthService {
     return user;
   }
 
+  /** Password age and rules state of one account, for the TMS popup. */
+  async passwordStatus(userId: string) {
+    const user = await this.usersRepo.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+    return { ...passwordState(user), role: user.role };
+  }
+
   async changePassword(userId: string, oldPass: string, newPass: string) {
     const user = await this.usersRepo.findOne({ where: { id: userId } });
     if (!user) throw new UnauthorizedException('User not found');
     const valid = await bcrypt.compare(oldPass, user.password);
-    if (!valid) throw new UnauthorizedException('Invalid old password');
-    if (!newPass || newPass.length < 8) {
-      throw new UnauthorizedException('New password must be at least 8 characters');
+    if (!valid) {
+      throw new UnauthorizedException({
+        code: 'PASSWORD_MISMATCH',
+        message: 'Parola actuală este incorectă.',
+      });
+    }
+    // The administrator account is the recovery path, so it keeps the old rule.
+    if (passwordPolicyApplies(user.role)) {
+      const problems = passwordProblems(newPass);
+      if (problems.length > 0) {
+        throw new UnauthorizedException({
+          code: 'WEAK_PASSWORD',
+          message: 'Parola nu respectă regulile de siguranță.',
+          problems,
+        });
+      }
     }
     user.password = await bcrypt.hash(newPass, 10);
+    // A new password starts a new 90-day period and clears the temporary flag.
+    user.passwordChangedAt = new Date();
+    user.mustChangePassword = false;
     await this.usersRepo.save(user);
 
     // Revoke all sessions on password change

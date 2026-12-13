@@ -1,10 +1,16 @@
-import { Injectable, ConflictException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User, UserRole } from './user.entity';
 import { Session } from '../auth/entities/session.entity';
 import { Driver } from '../drivers/driver.entity';
 import { CreateUserDto } from './dto/create-user.dto';
+import {
+  generatePolicyPassword,
+  passwordPolicyApplies,
+  passwordProblems,
+  passwordState,
+} from '../auth/password-policy';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -19,12 +25,25 @@ export class UsersService {
   findAll() { return this.repo.find({ order: { createdAt: 'DESC' } }); }
   findOne(id: string) { return this.repo.findOne({ where: { id } }); }
 
+  private assertPasswordPolicy(password: string, role: string | null | undefined) {
+    if (!passwordPolicyApplies(role)) return;
+    const problems = passwordProblems(password);
+    if (problems.length > 0) {
+      throw new BadRequestException({
+        code: 'WEAK_PASSWORD',
+        message: 'Parola nu respectă regulile de siguranță.',
+        problems,
+      });
+    }
+  }
+
   async create(dto: CreateUserDto) {
     const email = dto.email.trim().toLowerCase();
     const exists = await this.repo.findOne({ where: { email } });
     if (exists) {
       throw new ConflictException('Această adresă de email este deja folosită de alt utilizator.');
     }
+    this.assertPasswordPolicy(dto.password, dto.role);
     const hashed = await bcrypt.hash(dto.password, 10);
     const user = this.repo.create({
       // Never rely on the live table default: an account saved without an id
@@ -37,6 +56,10 @@ export class UsersService {
       language: dto.language || 'ro',
       allowedPages: dto.allowedPages || [],
       isActive: dto.isActive !== false,
+      // A password chosen by an administrator is temporary until the owner
+      // opens the TMS and sets their own.
+      passwordChangedAt: new Date(),
+      mustChangePassword: true,
     });
     const saved = await this.repo.save(user);
     if (saved.role === UserRole.DRIVER) {
@@ -84,9 +107,15 @@ export class UsersService {
     }
   }
 
-  async update(id: string, dto: any) {
+  async update(id: string, dto: any, selfChange = false) {
     if (dto.password) {
+      const target = await this.repo.findOne({ where: { id } });
+      this.assertPasswordPolicy(dto.password, target?.role);
       dto.password = await bcrypt.hash(dto.password, 10);
+      // The 90 days restart on every choice of password. A password typed by an
+      // administrator is temporary; a user changing their own is not.
+      dto.passwordChangedAt = new Date();
+      dto.mustChangePassword = !selfChange;
     }
     try {
       const saved = await this.repo.save({ id, ...dto });
@@ -107,6 +136,32 @@ export class UsersService {
   }
   
   remove(id: string) { return this.repo.delete(id); }
+
+  /**
+   * Administrator issues a temporary password for a locked-out colleague.
+   * The password always satisfies the policy, the owner must replace it at the
+   * first sign-in, and every open session is closed.
+   */
+  async resetPassword(id: string) {
+    const user = await this.repo.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('Utilizatorul nu a fost găsit.');
+    if (user.role === UserRole.ADMIN) {
+      throw new ForbiddenException('Parola contului admin nu se regenerează din această pagină.');
+    }
+    const password = generatePolicyPassword();
+    const passwordChangedAt = new Date();
+    await this.repo.save({
+      id,
+      password: await bcrypt.hash(password, 10),
+      passwordChangedAt,
+      mustChangePassword: true,
+    } as any);
+    await this.revokeSessions(id, 'Password reset by administrator');
+    return {
+      password,
+      ...passwordState({ ...user, passwordChangedAt, mustChangePassword: true }),
+    };
+  }
 
   /** Ends every active session for a user, e.g. a driver who must sign in again. */
   async revokeUserSessions(userId: string) {
