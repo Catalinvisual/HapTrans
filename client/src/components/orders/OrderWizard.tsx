@@ -22,8 +22,6 @@ import AdvanceStopAction from '../trips/AdvanceStopAction';
 import { normalizeTransportType } from '../../lib/transportType';
 import { COST_ESTIMATE, MISSING_FIELDS, translateMissing, useCompactT } from '../../lib/financeExtraI18n';
 import { currencyPlainOptions } from '../../lib/currencyOptions';
-import { useAuthStore } from '../../store/authStore';
-import { canSeeFinancials } from '../../lib/navPermissions';
 export interface OrderWizardPrefill {
   pickupAddress?: string;
   deliveryAddress?: string;
@@ -313,10 +311,6 @@ export default function OrderWizard({
     return STEP_TITLES[step.titleKey]?.[language] || step.fallbackTitle;
   };
   const [loading, setLoading] = useState(false);
-  // The cost estimator shows company costs and profit, so it is financial data.
-  // Accounts without Financial access see the order price only.
-  const user = useAuthStore((s) => s.user);
-  const showFinancials = canSeeFinancials(user);
   const [clients, setClients] = useState<any[]>([]);
   // Stops of the trip that carries this order. They stay read-only here: the
   // footer only advances the next checkpoint the driver app reports.
@@ -370,7 +364,6 @@ export default function OrderWizard({
   const [estimateDriverId, setEstimateDriverId] = useState('');
   const [estimateDistanceKm, setEstimateDistanceKm] = useState('');
   const [estimateToll, setEstimateToll] = useState('');
-  const [estimateMargin, setEstimateMargin] = useState('');
   const [trucks, setTrucks] = useState<any[]>([]);
   const [drivers, setDrivers] = useState<any[]>([]);
   const [confirmedUnprofitable, setConfirmedUnprofitable] = useState(false);
@@ -754,7 +747,6 @@ export default function OrderWizard({
           truckId: estimateTruckId || undefined,
           driverId: estimateDriverId || undefined,
           revenue: parseFloat(form.price) || undefined,
-          targetMarginPercent: estimateMargin === '' ? undefined : Number(estimateMargin),
         }).then(r => r.data).catch(() => null),
         api.post('/pricing/quote', {
           distanceKm,
@@ -765,7 +757,6 @@ export default function OrderWizard({
           transportMode: normalizeTransportType(form.transportType),
           adr: hasAdr,
           urgent: form.priority === 'critical',
-          profitMarginPercent: estimateMargin === '' ? undefined : Number(estimateMargin),
         }).then(r => r.data).catch(() => null),
       ]);
 
@@ -854,13 +845,6 @@ export default function OrderWizard({
           toast.error(`${t('stop_address_required', 'Adresa pentru toate opririle intermediare este obligatorie.')} (${i + 1})`);
           return;
         }
-      }
-    }
-    if (currentStep === 2) {
-      // On cargo step, require cost calculation acknowledgement if showing unprofitable
-      if (costEstimate && costEstimate.agreedPrice > 0 && costEstimate.profit < 0 && !confirmedUnprofitable) {
-        toast.error(t('cost_confirm_required', 'Please confirm that you accept the unprofitable order.'));
-        return;
       }
     }
     if (currentStep < STEPS.length - 1) setCurrentStep(c => c + 1);
@@ -2276,7 +2260,7 @@ export default function OrderWizard({
               </div>
 
               {/* ============ COST ESTIMATOR ============ */}
-              {!isPortal && showFinancials && (
+              {!isPortal && (
               <div className="mt-4 bg-gradient-to-br from-blue-950/5 to-primary/5 border border-primary/20 rounded-2xl p-5">
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
                   <h3 className="font-bold text-base flex items-center gap-2 text-text-primary">
@@ -2344,20 +2328,6 @@ export default function OrderWizard({
                       value={estimateToll}
                       onChange={e => setEstimateToll(e.target.value)}
                       placeholder={tc('ce_toll_hint')}
-                      className="input w-full text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-text-secondary mb-1 uppercase tracking-wider">
-                      {tc('ce_margin')}
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={estimateMargin}
-                      onChange={e => setEstimateMargin(e.target.value)}
-                      placeholder={tc('ce_margin_hint')}
                       className="input w-full text-sm"
                     />
                   </div>
@@ -2436,96 +2406,12 @@ export default function OrderWizard({
                       )}
                     </div>
 
-                    {costEstimate.priceRange && (
-                      <div className="bg-emerald-500/5 border border-emerald-500/25 rounded-xl p-3 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700">{tc('ce_client_price')}</span>
-                          <span className="text-[10px] text-text-secondary">{costEstimate.priceRange.basis === 'cost' ? tc('ce_from_cost') : tc('ce_from_tariff')}</span>
-                        </div>
-                        <div className="flex justify-between text-[11px] text-text-secondary">
-                          <span>{tc('ce_margin_applied')}</span>
-                          <span className="font-semibold text-text">{costEstimate.priceRange.margin ?? '—'}{costEstimate.priceRange.margin === null || costEstimate.priceRange.margin === undefined ? '' : '%'}</span>
-                        </div>
-                        {costEstimate.priceRange.basis === 'cost' ? (
-                          <div className="flex justify-between text-sm">
-                            <span className="text-text-secondary">{tc('ce_break_even')}</span>
-                            <span className="font-semibold">{fmtMoney(costEstimate.priceRange.min, 'EUR')}</span>
-                          </div>
-                        ) : (
-                          <div className="flex justify-between text-sm">
-                            <span className="text-text-secondary">{tc('ce_range')}</span>
-                            <span className="font-semibold">
-                              {fmtMoney(costEstimate.priceRange.min, 'EUR')} — {fmtMoney(costEstimate.priceRange.max, 'EUR')}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-bold text-emerald-700">{costEstimate.priceRange.recommended ? fmtMoney(costEstimate.priceRange.recommended, 'EUR') : '—'}</span>
-                          {costEstimate.priceRange.recommended > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setForm(prev => ({ ...prev, price: String(costEstimate.priceRange.recommended) }))}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors"
-                            >
-                              {tc('ce_apply_price')}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
                     {costEstimate.totalCost !== null && (
-                      <div className={'rounded-xl p-4 border-2 ' + (costEstimate.agreedPrice <= 0 ? 'bg-amber-500/10 border-amber-500/30' : costEstimate.profit >= 0 ? 'bg-green-500/10 border-green-500/30' : 'bg-red-500/10 border-red-500/40')}>
-                        <div className="flex justify-between items-center mb-2">
+                      <div className="rounded-xl p-4 border border-border bg-surface/40">
+                        <div className="flex justify-between items-center">
                           <span className="text-sm font-semibold text-text-secondary">{t('cost_agreed_price', 'Agreed Price')}</span>
                           <span className="font-bold">{fmtMoney(costEstimate.agreedPrice, form.currency || 'EUR')}</span>
                         </div>
-                        {costEstimate.agreedPrice > 0 && costEstimate.profit !== null && (
-                          <div className="flex justify-between items-center">
-                            <span className={'text-sm font-bold flex items-center gap-1.5 ' + (costEstimate.profit >= 0 ? 'text-green-600' : 'text-red-600')}>
-                              {costEstimate.profit >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-                              {t('cost_estimated_profit', 'Estimated Profit')}
-                            </span>
-                            <span className={'font-black text-lg ' + (costEstimate.profit >= 0 ? 'text-green-600' : 'text-red-600')}>
-                              {costEstimate.profit >= 0 ? '+' : ''}{fmtMoney(costEstimate.profit, form.currency || 'EUR')}
-                            </span>
-                          </div>
-                        )}
-                        {costEstimate.agreedPrice <= 0 ? (
-                          <p className="text-xs text-amber-600 dark:text-amber-400 mt-2 flex items-center gap-1 font-medium">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            {t('cost_enter_price_prompt', 'Introduceți prețul agreat în Pasul 1 pentru a calcula profitul și marja.')}
-                          </p>
-                        ) : costEstimate.profit !== null && costEstimate.profit >= 0 ? (
-                          <p className="text-xs text-green-600 mt-2 flex items-center gap-1 font-semibold">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            {t('cost_profitable', 'This order is profitable. Margin: {{margin}}%', {
-                              margin: Math.min(99.9, Math.max(0.1, (costEstimate.profit / costEstimate.agreedPrice) * 100)).toFixed(1)
-                            })}
-                          </p>
-                        ) : null}
-                        {costEstimate.agreedPrice > 0 && costEstimate.profit !== null && costEstimate.profit < 0 && (
-                          <div className="mt-3 bg-red-500/10 border border-red-400/40 rounded-lg p-3">
-                            <p className="text-xs font-bold text-red-600 flex items-center gap-1.5 mb-1">
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                              {t('cost_unprofitable_title', '⚠ Warning: Unprofitable Order!')}
-                            </p>
-                            <p className="text-xs text-red-500">
-                              {t('cost_unprofitable_desc', 'The agreed price is lower than estimated transport costs. You can still proceed, but this order will operate at a loss.')}
-                            </p>
-                            <label className="flex items-center gap-2 mt-3 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={confirmedUnprofitable}
-                                onChange={e => setConfirmedUnprofitable(e.target.checked)}
-                                className="checkbox"
-                              />
-                              <span className="text-xs font-semibold text-red-600">
-                                {t('cost_unprofitable_confirm', 'I understand and accept this unprofitable order')}
-                              </span>
-                            </label>
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
@@ -2549,18 +2435,10 @@ export default function OrderWizard({
             )}
           </div>
           <div className="flex gap-3 items-center flex-wrap">
-            {/* Unprofitable warning banner in footer */}
-            {currentStep === STEPS.length - 1 && showFinancials && costEstimate && costEstimate.profit < 0 && (
-              <label className="flex items-center gap-1.5 cursor-pointer text-[10px] font-semibold text-amber-600 bg-amber-50 border border-amber-300 rounded-md px-2 py-1.5">
-                <input type="checkbox" checked={confirmedUnprofitable} onChange={e => setConfirmedUnprofitable(e.target.checked)} className="checkbox !w-3.5 !h-3.5" />
-                <AlertTriangle className="w-3 h-3" />
-                {t('cost_confirm_checkbox', 'Confirm unprofitable order')}
-              </label>
-            )}
             {currentStep > 0 && <button type="button" onClick={handlePrev} className="btn-secondary flex items-center gap-1.5 !px-3 !py-1.5 !text-xs">
                 <ArrowLeft className="w-3.5 h-3.5" />{t("jsx_back")}</button>}
             {currentStep < STEPS.length - 1 ? <button type="button" onClick={handleNext} className="btn-primary flex items-center gap-1.5 shadow-sm hover:shadow-md !px-3 !py-1.5 !text-xs">{t("jsx_nextStep")}<ArrowRight className="w-3.5 h-3.5" />
-              </button> : <button type="button" onClick={handleSubmit} disabled={loading || (costEstimate && costEstimate.profit < 0 && !confirmedUnprofitable)} className={`flex items-center gap-1.5 px-4 py-2 text-white rounded-lg font-semibold text-xs shadow-md hover:shadow-lg transition-all duration-150 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed ${costEstimate && costEstimate.profit < 0 && !confirmedUnprofitable ? 'bg-amber-500 hover:bg-amber-600' : 'bg-green-600 hover:bg-green-700'}`}>
+              </button> : <button type="button" onClick={handleSubmit} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 text-white rounded-lg font-semibold text-xs shadow-md hover:shadow-lg transition-all duration-150 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed bg-green-600 hover:bg-green-700">
                 {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}{t("jsx_confirmSave")}</button>}
           </div>
         </div>

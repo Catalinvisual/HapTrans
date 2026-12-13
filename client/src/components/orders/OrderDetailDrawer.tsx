@@ -30,8 +30,6 @@ import TripEtaPanel, { useTripLiveEta } from '../eta/TripEtaPanel';
 import AdvanceStopAction from '../trips/AdvanceStopAction';
 import toast from 'react-hot-toast';
 import { useSettingsStore } from '../../store/settingsStore';
-import { useAuthStore } from '../../store/authStore';
-import { canSeeFinancials } from '../../lib/navPermissions';
 import { composeAddress } from '../../lib/address';
 import { generateOrderPdf } from '../../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../../lib/pdfArchiveHelper';
@@ -69,10 +67,6 @@ export default function OrderDetailDrawer({
   const hookNavigate = useNavigate();
   const t = customT || hookT;
   const navigate = customNavigate || hookNavigate;
-  // Cost and profit are company financials: only the admin and the accounts
-  // allowed into Financial see them. Everyone else sees the order price.
-  const user = useAuthStore((s) => s.user);
-  const showFinancials = canSeeFinancials(user);
   const [internalTab, setInternalTab] = useState('overview');
   const currentTab = activeTab ?? internalTab;
   const handleTabChange = setActiveTab ?? setInternalTab;
@@ -242,32 +236,18 @@ export default function OrderDetailDrawer({
           </div>
           <div className="bg-surface/40 rounded-xl p-4 border border-border">
             <div className="grid grid-cols-2 gap-3">
-              <div className={showFinancials ? '' : 'col-span-2'}>
+              <div>
                 <div className="text-[10px] font-bold uppercase text-text-secondary">{t('price', 'Price')}</div>
                 <div className="text-lg font-black text-primary">
                   {fmtMoney(order.price || 0, order.currency || 'EUR')}
                 </div>
               </div>
-              {showFinancials && (
-                <>
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-text-secondary">{t('est_cost', 'Est. cost')}</div>
-                    <div className="text-lg font-black text-text-primary">
-                      {fmtMoney(order.estimatedCost || 0, order.currency || 'EUR')}
-                    </div>
-                  </div>
-                  <div className="col-span-2">
-                    <div className="text-[10px] font-bold uppercase text-text-secondary">{t('est_profit', 'Est. profit')}</div>
-                    <div
-                      className={`text-lg font-black ${
-                        Number(order.estimatedProfit || 0) >= 0 ? 'text-green-600' : 'text-red-600'
-                      }`}
-                    >
-                      {fmtMoney(order.estimatedProfit || 0, order.currency || 'EUR')}
-                    </div>
-                  </div>
-                </>
-              )}
+              <div>
+                <div className="text-[10px] font-bold uppercase text-text-secondary">{t('est_cost', 'Est. cost')}</div>
+                <div className="text-lg font-black text-text-primary">
+                  {fmtMoney(order.estimatedCost || 0, order.currency || 'EUR')}
+                </div>
+              </div>
             </div>
           </div>
           <TripEtaPanel

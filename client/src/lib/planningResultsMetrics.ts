@@ -496,32 +496,3 @@ export function buildTripMetrics(trip: any) {
 }
 
 export type TripMetrics = ReturnType<typeof buildTripMetrics>;
-
-/**
- * Metrics that carry company financials: cost, revenue totals and profit.
- * They are shown on the Financial page and to nobody else.
- */
-export const FINANCIAL_METRIC_KEYS = [
-  'revenue',
-  'profit',
-  'toll',
-  'recordedToll',
-  'fuelCost',
-  'driverCost',
-  'otherCost',
-  'recordedTotal',
-  'estimatedCost',
-  'totalCost',
-  'fixedCost',
-  'estimatedBreakdown',
-] as const;
-
-/**
- * Returns the operational part of a trip metric for users without the
- * Financial page. Existing callers keep the full metric untouched.
- */
-export function maskFinancials<T extends Record<string, any>>(metric: T): T {
-  const copy: Record<string, any> = { ...metric };
-  for (const key of FINANCIAL_METRIC_KEYS) copy[key] = null;
-  return copy as T;
-}

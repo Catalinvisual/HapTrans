@@ -8,16 +8,16 @@ import { Observable, map } from 'rxjs';
 import { canSeeFinancials } from './finance-access';
 
 /**
- * Cost, margin, revenue totals and profit keys that only financial users get.
+ * Profit, margin and revenue-total keys that only financial users get.
  *
  * `price` is deliberately absent: it is the amount the customer pays, and the
- * dispatcher needs it. Hiding a key here also hides it from the network tab of
- * an employee who never opened the Financial page.
+ * dispatcher needs it. `estimatedCost` is absent too: the operational screens
+ * keep the costs. Hiding a key here also hides it from the network tab of an
+ * employee who never opened the Financial page.
  */
 export const FINANCE_KEYS = new Set([
   'estimatedProfit',
-  'estimatedCost',
-  'estimatedCostBreakdown',
+  'actualProfit',
   'profitMargin',
   'grossProfit',
   'netProfit',

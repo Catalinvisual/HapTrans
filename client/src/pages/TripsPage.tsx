@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Truck, Search, Loader2, FileText, Trash2, Download, Activity, Calendar, Coins, Route as RouteIcon, User, Send, Gauge, Clock, Wallet, Receipt, Banknote, ArrowRight, LayoutGrid } from 'lucide-react';
+import { Truck, Search, Loader2, FileText, Trash2, Download, Activity, Calendar, Coins, Route as RouteIcon, User, Send, Gauge, Clock, Wallet, Receipt, ArrowRight, LayoutGrid } from 'lucide-react';
 import api from '../lib/api';
 import { generateTripPdf } from '../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { useSettingsStore } from '../store/settingsStore';
-import { fmtNumber, fmtMoney, fmtKm, fmtPercent } from '../lib/format';
+import { fmtNumber, fmtMoney, fmtKm } from '../lib/format';
 import { matchesSearch } from '../lib/search';
 import { composeAddress, composeCityLine } from '../lib/address';
 import ConfirmDeleteModal from '../components/ConfirmDeleteModal';
@@ -35,8 +35,6 @@ import { orderIsAdr, tripIsAdr } from '../lib/adrDetect';
 import { driverDisplayName } from '../lib/driverName';
 import TripEtaPanel, { StopEtaLine, etaStopForStop, useTripLiveEta } from '../components/eta/TripEtaPanel';
 import toast from 'react-hot-toast';
-import { useAuthStore } from '../store/authStore';
-import { canSeeFinancials } from '../lib/navPermissions';
 
 const TRIP_STATUSES = [
   'PLANNING', 'ACCEPTED', 'EN_ROUTE_TO_PICKUP', 'ARRIVED_AT_PICKUP', 'LOADING',
@@ -53,10 +51,6 @@ const tDropoff = (trip: any) => { const s = tStops(trip); return [...s].reverse(
 const tRevenue = (trip: any) => trip.orders?.reduce((s: number, o: any) => s + Number(o.price || 0), 0) || Number(trip.price || 0);
 const tCost = (trip: any) => Number(trip.estimatedCost || 0);
 const tExtraCost = (trip: any) => trip.costs?.reduce((s: number, c: any) => s + Number(c.amount || 0), 0) || 0;
-const tProfit = (trip: any) => {
-  if (trip.estimatedProfit != null && !isNaN(Number(trip.estimatedProfit))) return Number(trip.estimatedProfit);
-  return tRevenue(trip) - tCost(trip) - tExtraCost(trip);
-};
 const tDriverName = (trip: any) => driverDisplayName(trip);
 const tDriverEmail = (trip: any) =>
   trip.driver?.user?.email || (String(trip.driver?.name || '').includes('@') ? trip.driver.name : '') || '';
@@ -77,9 +71,8 @@ function sortValue(trip: any, key: string): any {
     case 'createdAt': return new Date(trip.createdAt).getTime();
     case 'distance': return Number(trip.distanceKm || 0);
     case 'weight': return tWeight(trip);
-    case 'revenue': return tRevenue(trip);
+    case 'price': return tRevenue(trip);
     case 'cost': return tCost(trip) + tExtraCost(trip);
-    case 'profit': return tProfit(trip);
     case 'status': return trip.status || '';
     default: return trip[key] ?? '';
   }
@@ -88,11 +81,6 @@ function sortValue(trip: any, key: string): any {
 export default function TripsPage({ embeddedClientId }: { embeddedClientId?: string }) {
   const { t, i18n } = useTranslation();
   const lang = (i18n.language || 'en').slice(0, 2);
-  // Cost, revenue totals and profit are company financials: only the admin and
-  // the accounts given the Financial page see them. Everyone else gets the
-  // single price of a trip and nothing more.
-  const currentUser = useAuthStore((s) => s.user);
-  const showFinancials = canSeeFinancials(currentUser);
   const navigate = useNavigate();
   const [trips, setTrips] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -194,9 +182,7 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
 
   const totals = useMemo(() => ({
     distance: filtered.reduce((s, tr) => s + Number(tr.distanceKm || 0), 0),
-    revenue: filtered.reduce((s, tr) => s + tRevenue(tr), 0),
     cost: filtered.reduce((s, tr) => s + tCost(tr) + tExtraCost(tr), 0),
-    profit: filtered.reduce((s, tr) => s + tProfit(tr), 0),
     pallets: filtered.reduce((s, tr) => s + tPallets(tr), 0),
   }), [filtered]);
 
@@ -207,12 +193,10 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
   const kpiActiveKey = `${filters.status}_${filters.truck}_${filters.driver}`;
   const kpis = [
     { key: 'total', label: t('kpi_total_trips', 'Total trips'), value: base.length, icon: Truck, active: kpiActiveKey === 'all_all_all' && !search, onClick: () => setFilters({ status: 'all', truck: 'all', driver: 'all', dateFrom: '', dateTo: '' }) },
-    { key: 'active', label: t('kpi_active', 'Active'), value: activeCount, color: '#6366f1', icon: Activity, active: filters.status === 'active', onClick: () => setFilters(f => ({ ...f, status: 'active' })) },
-    { key: 'planning', label: t('kpi_planning', 'Planning'), value: planningCount, color: '#f59e0b', icon: Calendar, active: filters.status === 'planning', onClick: () => setFilters(f => ({ ...f, status: 'planning' })) },
-    { key: 'completed', label: t('kpi_completed', 'Completed'), value: completedCount, color: '#22c55e', icon: CheckIcon, active: filters.status === 'COMPLETED', onClick: () => setFilters(f => ({ ...f, status: 'COMPLETED' })) },
-    { key: 'revenue', label: t('kpi_revenue', 'Revenue'), value: fmtMoney(totals.revenue), color: '#f97316', icon: Banknote },
-    { key: 'profit', label: t('kpi_profit', 'Profit'), value: fmtMoney(totals.profit), color: totals.profit >= 0 ? '#22c55e' : '#ef4444', icon: Wallet },
-  ].filter((item) => showFinancials || (item.key !== 'revenue' && item.key !== 'profit'));
+    { key: 'active', label: t('kpi_active', 'Active'), value: activeCount, color: '#6366f1', icon: Activity, active: filters.status === 'active', onClick: () => setFilters((f: any) => ({ ...f, status: 'active' })) },
+    { key: 'planning', label: t('kpi_planning', 'Planning'), value: planningCount, color: '#f59e0b', icon: Calendar, active: filters.status === 'planning', onClick: () => setFilters((f: any) => ({ ...f, status: 'planning' })) },
+    { key: 'completed', label: t('kpi_completed', 'Completed'), value: completedCount, color: '#22c55e', icon: CheckIcon, active: filters.status === 'COMPLETED', onClick: () => setFilters((f: any) => ({ ...f, status: 'COMPLETED' })) },
+  ];
 
   const hasActiveFilters = filters.status !== 'all' || filters.truck !== 'all' || filters.driver !== 'all' || filters.dateFrom || filters.dateTo || !!search.trim();
 
@@ -265,13 +249,8 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
     { key: 'distanceKm', label: 'Km', transform: (v: any) => Number(v || 0) },
     { key: 'pallets', label: 'Pallets', transform: (_v: any, tr: any) => tPallets(tr) },
     { key: 'weight', label: 'Weight (kg)', transform: (_v: any, tr: any) => Math.round(tWeight(tr)) },
-    { key: 'revenue', label: showFinancials ? 'Revenue' : 'Price', transform: (_v: any, tr: any) => Number(tRevenue(tr)) },
-    ...(showFinancials
-      ? [
-          { key: 'cost', label: 'Cost', transform: (_v: any, tr: any) => Number(tCost(tr) + tExtraCost(tr)) },
-          { key: 'profit', label: 'Profit', transform: (_v: any, tr: any) => Number(tProfit(tr)) },
-        ]
-      : []),
+    { key: 'price', label: 'Price', transform: (_v: any, tr: any) => Number(tRevenue(tr)) },
+    { key: 'cost', label: 'Cost', transform: (_v: any, tr: any) => Number(tCost(tr) + tExtraCost(tr)) },
   ];
 
   const openExport = (rows: any[]) => {
@@ -352,12 +331,8 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
     { key: 'distance', label: t('km', 'Km'), sortable: true, align: 'right', className: 'min-w-[62px]', render: tr => (
       <span className="font-semibold text-[12px] whitespace-nowrap">{tr.distanceKm ? fmtKm(tr.distanceKm) : '—'}</span>
     ) },
-    { key: 'revenue', label: showFinancials ? t('revenue', 'Revenue') : t('price', 'Price'), sortable: true, align: 'right', className: 'min-w-[88px]', render: tr => <span className="font-semibold text-[12px] whitespace-nowrap">{fmtMoney(tRevenue(tr))}</span> },
+    { key: 'price', label: t('price', 'Price'), sortable: true, align: 'right', className: 'min-w-[88px]', render: tr => <span className="font-semibold text-[12px] whitespace-nowrap">{fmtMoney(tRevenue(tr))}</span> },
     { key: 'cost', label: t('cost', 'Cost'), sortable: true, align: 'right', className: 'min-w-[84px]', render: tr => <span className="text-text-secondary text-[12px] whitespace-nowrap">{fmtMoney(tCost(tr) + tExtraCost(tr))}</span> },
-    { key: 'profit', label: t('profit', 'Profit'), sortable: true, align: 'right', className: 'min-w-[84px]', render: tr => {
-      const p = tProfit(tr);
-      return <span className={`font-bold text-[12px] whitespace-nowrap ${p >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{isNaN(p) ? '—' : fmtMoney(p)}</span>;
-    } },
     { key: 'status', label: t('status', 'Status'), sortable: true, className: 'min-w-[140px]', render: tr => <StatusBadge type="trip" status={operationalStatusForDisplay(tr)} label={t(operationalStatusKey(tr), operationalStatusForDisplay(tr)) as string} /> },
     { key: 'actions', label: t('actions', 'Actions'), align: 'right', sticky: 'right', width: '110px', render: tr => (
       <div className="flex items-center justify-end gap-0.5">
@@ -393,19 +368,13 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
         </button>
       </div>
     ) },
-  ].filter((column) => showFinancials || (column.key !== 'cost' && column.key !== 'profit'));
+  ];
 
   const footerCells = [
     <td key="total" colSpan={4} className="px-3 py-2 text-[11px] font-bold uppercase text-text-secondary">{t('total', 'Total')} · {filtered.length} {t('trips', 'trips')}</td>,
     <td key="cargo" className="px-3 py-2 text-left text-xs font-bold whitespace-nowrap"><span className="inline-flex items-center gap-1"><PalletIcon className="w-3.5 h-3.5" />{fmtNumber(totals.pallets)} {t('pallets', 'pal')} / {fmtNumber(Math.round(totals.distance))} km</span></td>,
     <td key="distance" className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">{fmtNumber(Math.round(totals.distance))} km</td>,
-    <td key="revenue" className="px-3 py-2 text-right text-xs font-bold whitespace-nowrap">{fmtMoney(totals.revenue)}</td>,
-    ...(showFinancials
-      ? [
-          <td key="cost" className="px-3 py-2 text-right text-xs font-bold text-text-secondary whitespace-nowrap">{fmtMoney(totals.cost)}</td>,
-          <td key="profit" className={`px-3 py-2 text-right text-xs font-black whitespace-nowrap ${totals.profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{fmtMoney(totals.profit)}</td>,
-        ]
-      : []),
+    <td key="cost" className="px-3 py-2 text-right text-xs font-bold text-text-secondary whitespace-nowrap">{fmtMoney(totals.cost)}</td>,
     <td key="status" className="px-3 py-2"></td>,
     <td key="actions" className="px-3 py-2"></td>
   ];
@@ -427,9 +396,9 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
                 className="input pl-8 pr-3 py-1.5 text-xs w-full bg-white"
               />
             </div>
-            <div className="w-[128px] shrink-0"><CustomSelect size="sm" options={statusOptions} value={filters.status} onChange={v => setFilters(f => ({ ...f, status: v }))} /></div>
-            <div className="w-[148px] shrink-0"><CustomSelect size="sm" options={truckOptions} value={filters.truck} onChange={v => setFilters(f => ({ ...f, truck: v }))} /></div>
-            <div className="w-[148px] shrink-0"><CustomSelect size="sm" options={driverOptions} value={filters.driver} onChange={v => setFilters(f => ({ ...f, driver: v }))} /></div>
+            <div className="w-[128px] shrink-0"><CustomSelect size="sm" options={statusOptions} value={filters.status} onChange={v => setFilters((f: any) => ({ ...f, status: v }))} /></div>
+            <div className="w-[148px] shrink-0"><CustomSelect size="sm" options={truckOptions} value={filters.truck} onChange={v => setFilters((f: any) => ({ ...f, truck: v }))} /></div>
+            <div className="w-[148px] shrink-0"><CustomSelect size="sm" options={driverOptions} value={filters.driver} onChange={v => setFilters((f: any) => ({ ...f, driver: v }))} /></div>
             <div className="flex items-center gap-1 shrink-0">
               <DateField
                 size="sm"
@@ -569,9 +538,6 @@ interface TripDetailDrawerProps {
 function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDrawerProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  // Same rule as the list: costs, revenue totals and profit stay in Financial.
-  const drawerUser = useAuthStore((s) => s.user);
-  const showFinancials = canSeeFinancials(drawerUser);
   const [trip, setTrip] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
@@ -653,7 +619,6 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
   const revenue = tRevenue(trip);
   const cost = tCost(trip);
   const extraCost = tExtraCost(trip);
-  const profit = tProfit(trip);
   const stops = tStops(trip);
   const distance = Number(trip.distanceKm || 0);
 
@@ -664,27 +629,16 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
           <StatusBadge type="trip" status={operationalStatusForDisplay(trip)} label={t(operationalStatusKey(trip), operationalStatusForDisplay(trip)) as string} size="md" />
         </div>
         <TripEtaPanel eta={eta} loading={etaLoading} failed={etaFailed} onRefresh={reloadEta} tripId={trip.id} />
-        {showFinancials ? (
-          <div className="grid grid-cols-3 gap-3">
-            <div className="bg-surface/40 rounded-xl p-3 border border-border">
-              <div className="text-[10px] font-bold uppercase text-text-secondary">{t('revenue', 'Revenue')}</div>
-              <div className="text-lg font-black text-primary">{fmtMoney(revenue)}</div>
-            </div>
-            <div className="bg-surface/40 rounded-xl p-3 border border-border">
-              <div className="text-[10px] font-bold uppercase text-text-secondary">{t('cost', 'Cost')}</div>
-              <div className="text-lg font-black text-text-primary">{fmtMoney(cost + extraCost)}</div>
-            </div>
-            <div className="bg-surface/40 rounded-xl p-3 border border-border">
-              <div className="text-[10px] font-bold uppercase text-text-secondary">{t('profit', 'Profit')}</div>
-              <div className={`text-lg font-black ${profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{isNaN(profit) ? fmtMoney(0) : fmtMoney(profit)}</div>
-            </div>
-          </div>
-        ) : (
+        <div className="grid grid-cols-2 gap-3">
           <div className="bg-surface/40 rounded-xl p-3 border border-border">
             <div className="text-[10px] font-bold uppercase text-text-secondary">{t('price', 'Price')}</div>
             <div className="text-lg font-black text-primary">{fmtMoney(revenue)}</div>
           </div>
-        )}
+          <div className="bg-surface/40 rounded-xl p-3 border border-border">
+            <div className="text-[10px] font-bold uppercase text-text-secondary">{t('cost', 'Cost')}</div>
+            <div className="text-lg font-black text-text-primary">{fmtMoney(cost + extraCost)}</div>
+          </div>
+        </div>
         <div>
           <div className="text-[10px] font-bold uppercase text-text-secondary mb-1">{t('trip_details', 'Trip details')}</div>
           <Row icon={<Truck className="w-3 h-3" />} label={t('truck', 'Truck')} value={trip.truck?.plateNumber || trip.carrierTruckPlate || '—'} />
@@ -697,7 +651,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
           <Row icon={<Activity className="w-3 h-3" />} label={t('actual_departure', 'Actual departure')} value={trip.actualDeparture ? new Date(trip.actualDeparture).toLocaleString() : '—'} />
           <Row icon={<Activity className="w-3 h-3" />} label={t('actual_arrival', 'Actual arrival')} value={trip.actualArrival ? new Date(trip.actualArrival).toLocaleString() : '—'} />
           <Row icon={<Gauge className="w-3 h-3" />} label={t('distance', 'Distance')} value={distance ? fmtKm(distance) : '—'} />
-          {showFinancials && <Row icon={<Coins className="w-3 h-3" />} label={t('tolls', 'Tolls')} value={Number(trip.tollCost || 0) ? fmtMoney(trip.tollCost) : '—'} />}
+          <Row icon={<Coins className="w-3 h-3" />} label={t('tolls', 'Tolls')} value={Number(trip.tollCost || 0) ? fmtMoney(trip.tollCost) : '—'} />
           <Row icon={<Calendar className="w-3 h-3" />} label={t('created_at', 'Created')} value={trip.createdAt ? new Date(trip.createdAt).toLocaleString() : '—'} />
         </div>
         {(trip.fleetType && trip.fleetType !== 'own_fleet') || trip.carrierName ? (
@@ -721,7 +675,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
                   <span className="font-semibold text-text-primary">{trip.carrierName}</span>
                 </div>
               )}
-              {showFinancials && trip.carrierRate != null && (
+              {trip.carrierRate != null && (
                 <div>
                   <span className="font-bold">{t('agreed_rate', 'Agreed rate')}:</span>{' '}
                   <span className="font-semibold text-text-primary">
@@ -869,14 +823,12 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
             })}
             {(!trip.orders || trip.orders.length === 0) && <tr><td colSpan={3} className="px-3 py-8 text-center text-sm text-text-secondary">{t('no_orders', 'No orders attached')}</td></tr>}
           </tbody>
-          {showFinancials && (
-            <tfoot>
-              <tr className="bg-surface/50 border-t border-border">
-                <td className="px-3 py-2.5 text-[11px] font-bold uppercase text-text-secondary" colSpan={2}>{t('total_revenue', 'Total revenue')}</td>
-                <td className="px-3 py-2.5 text-right text-[12px] font-black text-primary">{fmtMoney(revenue)}</td>
-              </tr>
-            </tfoot>
-          )}
+          <tfoot>
+            <tr className="bg-surface/50 border-t border-border">
+              <td className="px-3 py-2.5 text-[11px] font-bold uppercase text-text-secondary" colSpan={2}>{t('total_price', 'Total price')}</td>
+              <td className="px-3 py-2.5 text-right text-[12px] font-black text-primary">{fmtMoney(revenue)}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     ) },
@@ -896,21 +848,14 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
           </div>
         </div>
         <div className="bg-surface/40 rounded-xl p-4 border border-border">
-          <div className="text-[10px] font-bold uppercase text-text-secondary mb-1 flex items-center gap-1"><Receipt className="w-3 h-3" />{t('revenue_breakdown', 'Revenue breakdown')}</div>
+          <div className="text-[10px] font-bold uppercase text-text-secondary mb-1 flex items-center gap-1"><Receipt className="w-3 h-3" />{t('price_breakdown', 'Order prices')}</div>
           {(trip.orders || []).map((o: any) => (
             <Row key={o.id} label={o.orderNumber || o.referenceNumber || 'Order'} value={fmtMoney(o.price)} />
           ))}
           <div className="mt-2 pt-2 border-t border-border/60 flex items-center justify-between">
-            <span className="text-xs font-bold uppercase text-text-secondary">{t('total_revenue', 'Total revenue')}</span>
+            <span className="text-xs font-bold uppercase text-text-secondary">{t('total_price', 'Total price')}</span>
             <span className="text-sm font-black text-primary">{fmtMoney(revenue)}</span>
           </div>
-        </div>
-        <div className={`rounded-xl p-4 border flex items-center justify-between ${profit >= 0 ? 'bg-green-500/5 border-green-500/20' : 'bg-red-500/5 border-red-500/20'}`}>
-          <div>
-            <div className="text-[10px] font-bold uppercase text-text-secondary">{t('profit', 'Profit')}</div>
-            <div className={`text-xl font-black ${profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{isNaN(profit) ? fmtMoney(0) : fmtMoney(profit)}</div>
-          </div>
-          <span className="text-[11px] text-text-secondary">{t('margin', 'Margin')}: {revenue > 0 ? fmtPercent((profit / revenue) * 100) : '—'}</span>
         </div>
         {trip.invoices?.length > 0 && (
           <div className="bg-surface/40 rounded-xl p-4 border border-border">
@@ -953,7 +898,7 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
       title={<span className="flex items-center gap-2"><Truck className="w-4 h-4 text-primary" />{trip.tripNumber || trip.id.slice(0, 8)}</span>}
       subtitle={`${tDriverName(trip)} · ${trip.truck?.plateNumber || trip.carrierTruckPlate || '—'} · ${t('created_at', 'Created')}: ${trip.createdAt ? new Date(trip.createdAt).toLocaleDateString() : '—'}`}
       headerRight={<CollabHint collab={collab} onReload={load} className="max-w-[240px]" />}
-      tabs={showFinancials ? tabs : tabs.filter((tab) => tab.key !== 'financials')}
+      tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}
       footer={

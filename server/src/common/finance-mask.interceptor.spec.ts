@@ -39,13 +39,20 @@ describe('FinanceMaskInterceptor', () => {
     const body = await run({ role: 'dispatcher', allowedPages: ['orders', 'trips'] }, trip());
     expect(body.price).toBe(980);
     expect(body.estimatedProfit).toBeUndefined();
-    expect(body.estimatedCost).toBeUndefined();
+    // Costs stay on the operational screens, so they stay in the response.
+    expect(body.estimatedCost).toBe(642.08);
     expect(body.omzet).toBeUndefined();
     expect(body.profit).toBeUndefined();
     expect(body.totalRevenue).toBeUndefined();
     expect(body.route.price).toBe(980);
     expect(body.route.estimatedProfit).toBeUndefined();
     expect(body.route.profitMargin).toBeUndefined();
+  });
+
+  it('keeps the trip cost for a dispatcher', async () => {
+    const body = await run({ role: 'dispatcher', allowedPages: ['trips'] }, { price: 1, estimatedCost: 2, estimatedProfit: 3 });
+    expect(body.estimatedCost).toBe(2);
+    expect(body.estimatedProfit).toBeUndefined();
   });
 
   it('keeps the numbers for an account that was given the financial page', async () => {

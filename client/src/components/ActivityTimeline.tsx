@@ -2,22 +2,6 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, ChevronDown, ArrowRight, History } from 'lucide-react';
 import api from '../lib/api';
-import { useAuthStore } from '../store/authStore';
-import { canSeeFinancials } from '../lib/navPermissions';
-
-/** Cost, margin and profit changes belong to the Financial page only. */
-const FINANCIAL_FIELDS = new Set([
-  'estimatedCost',
-  'estimatedProfit',
-  'estimatedCostBreakdown',
-  'totalCost',
-  'profit',
-  'profitMargin',
-  'margin',
-  'revenue',
-  'tollCost',
-  'basePrice',
-]);
 
 export default function ActivityTimeline({
   entityType,
@@ -37,7 +21,6 @@ export default function ActivityTimeline({
   relatedTripId?: string;
 }) {
   const { t, i18n } = useTranslation();
-  const showFinancials = canSeeFinancials(useAuthStore((state) => state.user));
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -93,7 +76,17 @@ export default function ActivityTimeline({
     return () => { cancelled = true; clearInterval(timer); };
   }, [entityId, entityType, relatedTripId]);
 
-  const fieldLabels: Record<string, string> = {
+  /** Profit, margin and revenue changes belong to the Financial page only. */
+const FINANCE_ONLY_FIELDS = new Set([
+  'estimatedProfit',
+  'actualProfit',
+  'profit',
+  'profitMargin',
+  'margin',
+  'revenue',
+]);
+
+const fieldLabels: Record<string, string> = {
     // Orders / Invoices / Financial
     price: t('price', 'Preț'),
     currency: t('currency', 'Monedă'),
@@ -399,7 +392,9 @@ export default function ActivityTimeline({
 
                     {log.action === 'STOP_UPDATED' && Array.isArray(log.details?.changes) && log.details.changes.length > 0 && (
                       <div className="mt-1.5 space-y-1 bg-surface/70 dark:bg-card/70 p-2 rounded-lg border border-border/60">
-                        {log.details.changes.filter((change: any) => showFinancials || !FINANCIAL_FIELDS.has(String(change?.field || ''))).map((change: any, changeIdx: number) => (
+                        {log.details.changes
+                          .filter((change: any) => !FINANCE_ONLY_FIELDS.has(String(change?.field || '')))
+                          .map((change: any, changeIdx: number) => (
                           <div key={`${change.field}-${changeIdx}`} className="text-[11px] flex items-center gap-1.5 flex-wrap">
                             <span className="font-semibold text-text-primary">{getFieldLabel(change.field)}:</span>
                             <span className="text-text-secondary bg-surface dark:bg-card px-2 py-0.5 rounded border border-border/70 text-[11px] font-medium">
@@ -416,7 +411,7 @@ export default function ActivityTimeline({
 
                     {log.action === 'UPDATED' && log.details?.changes && Object.keys(log.details.changes).length > 0 ? (() => {
                       const validChanges = Object.entries(log.details.changes).filter(([field, change]: [string, any]) => {
-                        if (!showFinancials && FINANCIAL_FIELDS.has(field)) return false;
+                        if (FINANCE_ONLY_FIELDS.has(field)) return false;
                         return formatVal(field, change?.old) !== formatVal(field, change?.new);
                       });
                       if (validChanges.length === 0) return null;
@@ -440,7 +435,7 @@ export default function ActivityTimeline({
                       );
                     })() : log.action === 'UPDATED' && log.details?.updatedFields && log.details.updatedFields.length > 0 ? (
                       <div className="text-[10px] text-text-muted mt-1 uppercase tracking-wide">
-                        {t('edited_fields', 'Câmpuri modificate')}: {log.details.updatedFields.map((f: string) => getFieldLabel(f)).join(', ')}
+                        {t('edited_fields', 'Câmpuri modificate')}: {log.details.updatedFields.filter((f: string) => !FINANCE_ONLY_FIELDS.has(f)).map((f: string) => getFieldLabel(f)).join(', ')}
                       </div>
                     ) : null}
                   </div>
