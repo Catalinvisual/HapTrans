@@ -63,6 +63,14 @@ export function isDriverAllowedPath(path: string): boolean {
 }
 
 const PAGE_RULES: Array<[RegExp, string]> = [
+  [/^\/api\/orders(?:\/|$)/, 'orders'],
+  [/^\/api\/trips(?:\/|$)/, 'trips'],
+  [/^\/api\/clients(?:\/|$)/, 'clients'],
+  [/^\/api\/drivers(?:\/|$)/, 'drivers'],
+  [/^\/api\/planning(?:\/|$)/, 'planning'],
+  [/^\/api\/reports(?:\/|$)/, 'reports'],
+  [/^\/api\/documents(?:\/|$)/, 'documents'],
+  [/^\/api\/maintenance(?:\/|$)/, 'maintenance'],
   [/^\/api\/invoices(?:\/|$)/, 'invoices'],
   [/^\/api\/payments(?:\/|$)/, 'invoices'],
   [/^\/api\/financial(?:\/|$)/, 'financial'],
@@ -97,10 +105,34 @@ export function isSelfUserRequest(user: any, method: string, path: string): bool
   return String(user.id) === decodeURIComponent(match[1]);
 }
 
-export function hasPageAccess(user: any, page: string): boolean {
+/**
+ * Pages an employee can still read so a granted screen has its data.
+ *
+ * An account with Orders needs to read clients to show names, and one with
+ * Trips needs the trip documents. These dependencies open reads only; a write
+ * still needs the page that owns it.
+ */
+const READ_DEPENDENCIES: Record<string, string[]> = {
+  orders: ['clients'],
+  clients: ['orders', 'trips'],
+  trips: ['planning', 'orders', 'documents'],
+  planning: ['trips', 'drivers'],
+  drivers: ['planning', 'trips'],
+  documents: ['trips', 'orders'],
+  maintenance: ['fleet'],
+};
+
+export function hasPageAccess(user: any, page: string, method = 'GET'): boolean {
   const role = String(user?.role || '').toLowerCase();
   if (role === 'admin') return true;
   const allowed = Array.isArray(user?.allowedPages) ? user.allowedPages : [];
   const aliases = PAGE_ALIASES[page] || [page];
-  return aliases.some(key => allowed.includes(key));
+  if (aliases.some(key => allowed.includes(key))) return true;
+  const verb = String(method || 'GET').toUpperCase();
+  if (verb !== 'GET' && verb !== 'HEAD') return false;
+  const dependencies = READ_DEPENDENCIES[page] || [];
+  return dependencies.some(dependency => {
+    const keys = PAGE_ALIASES[dependency] || [dependency];
+    return keys.some(key => allowed.includes(key));
+  });
 }

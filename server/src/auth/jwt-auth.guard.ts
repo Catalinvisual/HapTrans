@@ -25,7 +25,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     }
 
     const page = requiredPageForRequest(path);
-    if (page && !isSelfUserRequest(request.user, request.method, path) && !hasPageAccess(request.user, page)) {
+    if (page && !isSelfUserRequest(request.user, request.method, path) && !hasPageAccess(request.user, page, request.method)) {
       throw new ForbiddenException('You do not have access to this page.');
     }
     return true;

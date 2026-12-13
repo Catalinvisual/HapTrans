@@ -95,6 +95,8 @@ export default function OrdersPage() {
   // Integrated module tabs: Orders (+ transport orders) and Quote Requests.
   // Tab switching is handled in the topbar (Layout.tsx).
   const showQuotesTab = canSection(user, 'websiteQuotes', 'orders');
+  // Invoicing belongs to the Invoices page: without it an order shows no invoice action.
+  const canUseInvoices = canSection(user, 'invoices', 'invoices');
   const activeModuleTab = searchParams.get('tab') === 'quotes' && showQuotesTab ? 'quotes' : 'orders';
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -346,6 +348,10 @@ export default function OrdersPage() {
   };
 
   const handleCreateInvoice = async (o: any) => {
+    if (!canUseInvoices) {
+      toast.error(t('invoices_no_access', 'You do not have access to invoices.'));
+      return;
+    }
     if (!canInvoiceOrder(o)) {
       toast.error(t('order_invoice_not_completed', 'Comanda poate fi facturată doar după finalizarea livrării.'));
       return;
@@ -554,11 +560,11 @@ export default function OrdersPage() {
 
       return (
         <div className="flex items-center justify-end gap-0.5" onClick={e => e.stopPropagation()}>
-          {!hasInvoice && canInvoiceOrder(o) ? (
+          {canUseInvoices && !hasInvoice && canInvoiceOrder(o) ? (
             <button title={t('create_invoice', 'Generează factură')} onClick={() => handleCreateInvoice(o)} className="p-1 rounded-md text-text-secondary hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-500/10">
               <FileText className="w-3.5 h-3.5" />
             </button>
-          ) : hasInvoice ? (
+          ) : canUseInvoices && hasInvoice ? (
             <button title={t('view_invoice', 'Vezi Factura în pagina Facturi')} onClick={() => navigate('/invoices')} className="p-1 rounded-md text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10">
               <FileText className="w-3.5 h-3.5" />
             </button>
@@ -615,7 +621,6 @@ return (
         { key: 'active', label: t('kpi_active', 'In transit'), value: (statusCounts.EN_ROUTE_TO_PICKUP || 0) + (statusCounts.ARRIVED_AT_PICKUP || 0) + (statusCounts.LOADING || 0) + (statusCounts.EN_ROUTE_TO_DELIVERY || 0) + (statusCounts.ARRIVED_AT_DELIVERY || 0) + (statusCounts.UNLOADING || 0), icon: Activity, color: 'text-blue-600', onClick: () => setStatusFilterFromKpi('activeGroup'), active: filters.status === 'activeGroup' },
         { key: 'delivered', label: t('kpi_delivered', 'Delivered'), value: statusCounts.COMPLETED || 0, icon: Flag, color: 'text-green-600', onClick: () => setStatusFilterFromKpi('deliveredGroup'), active: filters.status === 'deliveredGroup' },
         { key: 'invoiced', label: t('kpi_invoiced', 'Invoiced'), value: (statusCounts.ready_for_invoice || 0) + (statusCounts.invoice_draft || 0) + (statusCounts.invoiced || 0) + (statusCounts.paid || 0), icon: BadgeEuro, color: 'text-emerald-600', onClick: () => setStatusFilterFromKpi('invoicedGroup'), active: filters.status === 'invoicedGroup' },
-        { key: 'revenue', label: t('kpi_revenue', 'Revenue'), value: fmtMoney(totalRevenue), icon: Coins, color: 'text-primary' },
       ]} dense />
 
       <div className="card p-0 overflow-hidden border-border">

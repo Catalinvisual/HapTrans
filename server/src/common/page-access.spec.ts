@@ -7,7 +7,31 @@ describe('page access', () => {
     expect(requiredPageForRequest('/api/analytics/financial?from=2026-01-01')).toBe('financial');
     expect(requiredPageForRequest('/api/payroll/run')).toBe('payroll');
     expect(requiredPageForRequest('/api/users/123')).toBe('users');
-    expect(requiredPageForRequest('/api/trips')).toBeNull();
+    expect(requiredPageForRequest('/api/trips')).toBe('trips');
+    expect(requiredPageForRequest('/api/orders/42')).toBe('orders');
+    expect(requiredPageForRequest('/api/clients')).toBe('clients');
+    expect(requiredPageForRequest('/api/planning/board')).toBe('planning');
+    expect(requiredPageForRequest('/api/documents/trip/1')).toBe('documents');
+    // A shared screen that carries no company data stays open.
+    expect(requiredPageForRequest('/api/notifications')).toBeNull();
+  });
+
+  it('lets a granted screen read the data it needs, but not write it', () => {
+    const dispatcher = { role: 'dispatcher', allowedPages: ['dashboard', 'orders'] };
+    // Orders needs client names, so clients are readable.
+    expect(hasPageAccess(dispatcher, 'clients', 'GET')).toBe(true);
+    // Changing a client still needs the Clients page.
+    expect(hasPageAccess(dispatcher, 'clients', 'PATCH')).toBe(false);
+    // The order drawer shows the trip, so trips are readable; drivers are not.
+    expect(hasPageAccess(dispatcher, 'trips', 'GET')).toBe(true);
+    expect(hasPageAccess(dispatcher, 'drivers', 'GET')).toBe(false);
+    expect(hasPageAccess(dispatcher, 'financial', 'GET')).toBe(false);
+  });
+
+  it('lets a trips account read the trip documents', () => {
+    const driverAdmin = { role: 'dispatcher', allowedPages: ['dashboard', 'trips'] };
+    expect(hasPageAccess(driverAdmin, 'documents', 'GET')).toBe(true);
+    expect(hasPageAccess(driverAdmin, 'documents', 'POST')).toBe(false);
   });
 
   it('allows administrators and the explicitly granted page', () => {
