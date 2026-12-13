@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
@@ -749,7 +750,9 @@ const WebsiteQuotesPage = () => {
         </div>
 
       {/* The offer opens in its own wizard over the list. */}
-      {selected && (
+      {/* Rendered on the body, so the scrim covers the whole screen even when a
+          page animation turns a parent into the containing block. */}
+      {selected && createPortal(
         <div
           className="fixed inset-0 z-[300] flex items-start justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-6"
           onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedId(null); }}
@@ -768,41 +771,42 @@ const WebsiteQuotesPage = () => {
               <X className="h-4 w-4" />
             </button>
             {/* Detail header */}
-            <div className="border-b border-border bg-gradient-to-r from-primary/10 via-card to-card px-4 py-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(null)}
-                    className="mb-1 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-text-secondary hover:text-text"
-                  >
-                    <ArrowLeft className="h-3 w-3" /> {qp('back')}
-                  </button>
-                  <h2 className="truncate text-lg font-black tracking-tight text-text">{clientName(selected)}</h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[9px] font-black uppercase tracking-wider text-text-muted">{qp('offer_no')}</span>
-                    <span className="rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] font-black tracking-wide text-primary">
+            <div className="border-b border-border bg-gradient-to-r from-primary/10 via-card to-card px-3.5 py-2 pr-11">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(null)}
+                      title={qp('back')}
+                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-text"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <h2 className="truncate text-[15px] font-black leading-tight tracking-tight text-text">{clientName(selected)}</h2>
+                    <span className="shrink-0 rounded-md border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] font-black tracking-wide text-primary" title={qp('offer_no')}>
                       {quoteNumberOf(selected) || '—'}
                     </span>
                   </div>
-                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-secondary">
-                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(selected.status).chip}`}>
+                  <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-text-secondary">
+                    <span className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${tone(selected.status).chip}`}>
                       {statusLabel(selected.status)}
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <CalendarDays className="h-3 w-3" /> {qp('received')} {formatDay(selected.createdAt)}
+                      <CalendarDays className="h-3 w-3" /> {formatDay(selected.createdAt)}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="h-3 w-3" /> {selected.loadingLocation} → {selected.unloadingLocation}
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <MapPin className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{selected.loadingLocation} → {selected.unloadingLocation}</span>
                     </span>
                   </p>
                   <CollabHint
                     collab={collab}
                     onReload={() => { void loadVersions(selected.id); void fetchQuotes(); }}
-                    className="mt-2 w-fit"
+                    className="mt-1 w-fit"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={goToPricing}
@@ -838,7 +842,7 @@ const WebsiteQuotesPage = () => {
                   )}
                 </div>
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <div className="mt-1 flex flex-wrap gap-1">
                 {(selected.isUrgent || selected.urgentSurcharge) && (
                   <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-rose-600 dark:text-rose-400">
                     ⚡ {qp('urgent')}
@@ -1215,7 +1219,8 @@ const WebsiteQuotesPage = () => {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <QuoteRequestModal
