@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { useTranslation } from 'react-i18next';
+import { ArrowRight, RefreshCw, Sparkles, X } from 'lucide-react';
 
 declare const __HAPCARGO_BUILD__: string | undefined;
+declare const __HAPCARGO_BUILT_AT__: string | undefined;
 
 const RUNNING_BUILD = typeof __HAPCARGO_BUILD__ !== 'undefined' ? __HAPCARGO_BUILD__ : 'unknown';
+const RUNNING_BUILT_AT = typeof __HAPCARGO_BUILT_AT__ !== 'undefined' ? __HAPCARGO_BUILT_AT__ : null;
 const BUILD_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const SW_UPDATE_INTERVAL_MS = 15 * 60 * 1000;
 /** How long one click may wait for the new worker to finish installing. */
@@ -12,12 +15,17 @@ const INSTALL_TIMEOUT_MS = 15 * 1000;
 /** How long one click may wait for the new worker to take control after SKIP_WAITING. */
 const CLAIM_TIMEOUT_MS = 4 * 1000;
 
+interface ServedBuild {
+  id: string | null;
+  builtAt: string | null;
+}
+
 /**
- * Reads the build id of the HTML the host is currently serving. This is the
- * authoritative "what should be running" value: a new deployment always
- * carries a new id, whether or not the service worker noticed the change.
+ * Reads the build id and build time of the HTML the host is currently serving.
+ * This is the authoritative "what should be running" value: a new deployment
+ * always carries a new id, whether or not the service worker noticed the change.
  */
-async function fetchServedBuild(): Promise<string | null> {
+async function fetchServedBuild(): Promise<ServedBuild | null> {
   try {
     const res = await fetch(`/index.html?_hb=${Date.now()}`, {
       cache: 'no-store',
@@ -25,11 +33,30 @@ async function fetchServedBuild(): Promise<string | null> {
     });
     if (!res.ok) return null;
     const html = await res.text();
-    const match = html.match(/name="hapcargo-build"\s+content="([^"]+)"/);
-    return match ? match[1] : null;
+    const id = html.match(/name="hapcargo-build"\s+content="([^"]+)"/);
+    const built = html.match(/name="hapcargo-built-at"\s+content="([^"]+)"/);
+    return { id: id ? id[1] : null, builtAt: built ? built[1] : null };
   } catch {
     // Offline or blocked: keep the current app, retry on the next tick.
     return null;
+  }
+}
+
+/** Human-readable version label from the build time, in the current language. */
+function formatVersion(value: string | null | undefined, locale: string): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  try {
+    return new Intl.DateTimeFormat(locale || undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 16).replace('T', ' ');
   }
 }
 
@@ -83,8 +110,8 @@ async function clearOfflineCopies(): Promise<void> {
 }
 
 export default function PWAReloadPrompt() {
-  const { t } = useTranslation();
-  const [staleBuild, setStaleBuild] = useState<string | null>(null);
+  const { t, i18n } = useTranslation();
+  const [staleBuild, setStaleBuild] = useState<ServedBuild | null>(null);
   const [updating, setUpdating] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
 
@@ -115,8 +142,8 @@ export default function PWAReloadPrompt() {
   const checkBuild = useCallback(async () => {
     if (document.visibilityState !== 'visible' || !navigator.onLine) return;
     const served = await fetchServedBuild();
-    if (!served || RUNNING_BUILD === 'unknown') return;
-    const changed = served !== RUNNING_BUILD;
+    if (!served || !served.id || RUNNING_BUILD === 'unknown') return;
+    const changed = served.id !== RUNNING_BUILD;
     setStaleBuild(changed ? served : null);
     if (changed && navigator.serviceWorker) {
       const registrations = await navigator.serviceWorker.getRegistrations().catch(() => []);
@@ -184,35 +211,81 @@ export default function PWAReloadPrompt() {
 
   if (!needRefresh && !staleBuild) return null;
 
-  const short = (value: string | null) => (value ? value.slice(0, 7) : '—');
+  const locale = i18n?.language || 'en';
+  const currentVersion = formatVersion(RUNNING_BUILT_AT, locale);
+  const newVersion = formatVersion(staleBuild?.builtAt, locale);
 
   return (
-    <div className="fixed bottom-4 right-4 z-[9999] bg-card border border-border shadow-2xl p-6 rounded-2xl flex flex-col gap-4 animate-fade-in max-w-sm">
-      <div className="flex flex-col gap-1">
-        <h3 className="font-bold text-text text-lg">
-          {t('pwa_update_available', 'New version available')}
-        </h3>
-        <p className="text-text-secondary text-sm">
-          {t('pwa_update_desc', 'A new version of HAP Cargo is available. Click to update and restart the app.')}
-        </p>
-        <p className="text-text-muted text-[11px] font-mono">
-          {short(RUNNING_BUILD)} → {short(staleBuild)}
-        </p>
-      </div>
-      <div className="flex items-center gap-3 w-full">
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-4 right-4 z-[9999] w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-card shadow-[0_24px_60px_-16px_rgba(15,23,42,0.45)] animate-fade-in"
+    >
+      <div className="h-1 w-full bg-gradient-to-r from-primary via-orange-400 to-primary/40" />
+      <div className="relative p-5">
         <button
-          onClick={applyUpdate}
-          disabled={updating}
-          className="flex-1 bg-primary text-white py-2 rounded-xl font-medium hover:bg-primary-hover transition-colors disabled:opacity-60"
-        >
-          {updating ? t('loading', 'Loading…') : t('pwa_update_btn', 'Update / Restart App')}
-        </button>
-        <button
+          type="button"
           onClick={dismiss}
-          className="px-4 py-2 bg-surface text-text-secondary border border-border rounded-xl font-medium hover:bg-surface-hover transition-colors"
+          aria-label={t('cancel', 'Cancel')}
+          className="absolute right-3 top-3 rounded-lg p-1.5 text-text-muted transition-colors hover:bg-surface hover:text-text"
         >
-          {t('cancel', 'Cancel')}
+          <X className="h-4 w-4" />
         </button>
+
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/20">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 pr-6">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[15px] font-bold leading-tight text-text">
+                {t('pwa_update_available', 'New version available')}
+              </h3>
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary">
+                {t('pwa_update_badge', 'New')}
+              </span>
+            </div>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-text-secondary">
+              {t('pwa_update_desc', 'A new version of HAP Cargo is ready. Update and restart the app to continue.')}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center gap-2 rounded-xl border border-border bg-surface/70 px-3 py-2.5">
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+              {t('pwa_update_current', 'Current version')}
+            </div>
+            <div className="truncate text-xs font-semibold text-text-secondary">{currentVersion}</div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-text-muted" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-primary">
+              {t('pwa_update_new', 'New version')}
+            </div>
+            <div className="truncate text-xs font-bold text-text">{newVersion}</div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={applyUpdate}
+            disabled={updating}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition-all hover:bg-primary-dark active:scale-[0.98] disabled:cursor-wait disabled:opacity-70"
+          >
+            <RefreshCw className={`h-4 w-4 ${updating ? 'animate-spin' : ''}`} />
+            {updating ? t('pwa_update_loading', 'Updating…') : t('pwa_update_btn', 'Update now')}
+          </button>
+          <button
+            type="button"
+            onClick={dismiss}
+            disabled={updating}
+            className="rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-text-secondary transition-colors hover:bg-surface hover:text-text disabled:opacity-60"
+          >
+            {t('cancel', 'Cancel')}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { useAuthStore } from './store/authStore';
 import { AppToaster } from './components/AppToaster';
 import PWAReloadPrompt from './components/PWAReloadPrompt';
+import TitleTooltipLayer from './components/ui/TitleTooltipLayer';
 import Layout from './components/Layout';
 import { ShortcutProvider } from './lib/ShortcutContext';
 import { SaveConfirmProvider } from './components/SaveConfirmProvider';
@@ -83,6 +84,7 @@ export default function App() {
       <ShortcutProvider>
         <BrowserRouter>
         <AppToaster />
+        <TitleTooltipLayer />
         <PWAReloadPrompt />
         <Routes>
           <Route path="/login" element={<LoginPage />} />

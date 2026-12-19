@@ -21,6 +21,7 @@ import { dashboardResources } from './dashboardI18n';
 import { dashboardProResources } from './dashboardProI18n';
 import { usersPageResources } from './usersI18n';
 import { activeStatusResources } from './activeStatusI18n';
+import { pwaUpdateResources } from './pwaUpdateI18n';
 import { passwordResources } from './passwordI18n';
 import { usersRolesResources } from './usersRolesI18n';
 import { helpResources } from './help';
@@ -11304,6 +11305,12 @@ for (const lng of Object.keys(usersPageResources)) {
 for (const lng of Object.keys(activeStatusResources)) {
   if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
   Object.assign((resources as any)[lng].translation, activeStatusResources[lng]);
+}
+
+// PWA update popup strings (title, description, version labels, actions).
+for (const lng of Object.keys(pwaUpdateResources)) {
+  if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
+  Object.assign((resources as any)[lng].translation, pwaUpdateResources[lng]);
 }
 
 // Password lifecycle: renewal popup, policy hint and the expired sign-in message.
