@@ -17,6 +17,7 @@ import type { ReportColumn } from '../components/analytics/ReportTable';
 import EmptyState from '../components/analytics/EmptyState';
 import { getCompanySettings } from '../store/settingsStore';
 import { waitForArchiveConfirmation } from '../lib/pdfArchiveHelper';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
 
 const SECTION_LABELS: Record<string, string> = {
   operations: 'rp_section_operations',
@@ -150,14 +151,15 @@ export default function ReportsPage() {
       .finally(() => setPreviewing(false));
   };
 
-  const doExport = async (reportKey: string, filters: any, format: 'xlsx' | 'pdf', name?: string) => {
+  const doExport = async (reportKey: string, filters: any, format: 'xlsx' | 'pdf', name?: string, pdfLocale?: string) => {
     setExporting(reportKey + '-' + format);
     try {
       const storedLogo = getCompanySettings().logo;
       const logo = storedLogo && typeof storedLogo === 'string' && storedLogo.startsWith('data:image/')
         ? storedLogo
         : (storedLogo && typeof storedLogo === 'string' && /^(https?:)?\/\//.test(storedLogo) ? storedLogo : undefined);
-      const body: any = { reportKey, filters, format, name, logo, locale: i18n.language };
+      const locale = format === 'pdf' && pdfLocale ? pdfLocale : i18n.language;
+      const body: any = { reportKey, filters, format, name, logo, locale };
       if (format === 'xlsx') {
         // Render the chart images in the browser so Excel always gets its
         // Charts sheet even if the server cannot rasterise SVGs.
@@ -424,10 +426,12 @@ export default function ReportsPage() {
                       <button onClick={() => window.print()} title={t('rp_print', 'Print')} className="btn-secondary !px-2.5 !py-1.5 text-xs" disabled={!!exporting}>
                         <Printer className="w-4 h-4" />
                       </button>
-                      <button onClick={() => doExport(payload.reportKey, currentFilters(), 'pdf')} disabled={!!exporting} className="btn-secondary !px-3 !py-1.5 text-xs" title={t('download_report_pdf', { name: payload.reportName, defaultValue: 'Export report PDF: {{name}}' })} aria-label={t('download_report_pdf', { name: payload.reportName, defaultValue: 'Export report PDF: {{name}}' })}>
-                        {exporting === payload.reportKey + '-pdf' ? <LoaderCircle className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileText className="w-4 h-4 mr-1.5" aria-hidden="true" />}
-                        {t('rp_export_pdf')}
-                      </button>
+                      <PdfLangPicker onPick={(lang) => doExport(payload.reportKey, currentFilters(), 'pdf', undefined, lang)}>
+                        <button disabled={!!exporting} className="btn-secondary !px-3 !py-1.5 text-xs" title={t('download_report_pdf', { name: payload.reportName, defaultValue: 'Export report PDF: {{name}}' })} aria-label={t('download_report_pdf', { name: payload.reportName, defaultValue: 'Export report PDF: {{name}}' })}>
+                          {exporting === payload.reportKey + '-pdf' ? <LoaderCircle className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileText className="w-4 h-4 mr-1.5" aria-hidden="true" />}
+                          {t('rp_export_pdf')}
+                        </button>
+                      </PdfLangPicker>
                       <button onClick={() => doExport(payload.reportKey, currentFilters(), 'xlsx')} disabled={!!exporting} className="btn-primary !px-3 !py-1.5 text-xs">
                         {exporting === payload.reportKey + '-xlsx' ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4 mr-1.5" />}
                         {t('rp_export_xlsx')}

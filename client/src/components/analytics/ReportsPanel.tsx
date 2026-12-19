@@ -4,6 +4,7 @@ import {
   FileSpreadsheet, FileText, X, LoaderCircle, FolderOpen, Download, LayoutDashboard, ChartBarIncreasing
 } from 'lucide-react';
 import api from '../../lib/api';
+import { PdfLangPicker } from '../ui/PdfLangMenu';
 import toast from 'react-hot-toast';
 import AnalyticsToolbar, { computeRange } from './AnalyticsToolbar';
 import type { Granularity } from './AnalyticsToolbar';
@@ -102,7 +103,7 @@ export default function ReportsPanel({ open, onClose, section }: ReportsPanelPro
       .finally(() => setPreviewing(false));
   };
 
-  const doExport = async (format: 'xlsx' | 'pdf') => {
+  const doExport = async (format: 'xlsx' | 'pdf', pdfLocale?: string) => {
     if (!activeKey) return;
     const tag = `${activeKey}-${format}`;
     setExporting(tag);
@@ -112,7 +113,8 @@ export default function ReportsPanel({ open, onClose, section }: ReportsPanelPro
       const logo = storedLogo && typeof storedLogo === 'string' && storedLogo.startsWith('data:image/')
         ? storedLogo
         : (storedLogo && typeof storedLogo === 'string' && /^(https?:)?\/\//.test(storedLogo) ? storedLogo : undefined);
-      const body: any = { reportKey: activeKey, filters: buildFilters(), format, name: active?.name || payload?.reportName || activeKey, logo, locale: i18n.language };
+      const locale = format === 'pdf' && pdfLocale ? pdfLocale : i18n.language;
+      const body: any = { reportKey: activeKey, filters: buildFilters(), format, name: active?.name || payload?.reportName || activeKey, logo, locale };
       if (format === 'xlsx') {
         // Render chart images in the browser so Excel always gets its Charts
         // sheet even if the server cannot rasterise SVGs.
@@ -238,10 +240,12 @@ export default function ReportsPanel({ open, onClose, section }: ReportsPanelPro
                         {exporting === `${activeKey}-xlsx` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4 mr-1.5" />}
                         {t('rp_export_xlsx')}
                       </button>
-                      <button onClick={() => doExport('pdf')} disabled={!!exporting} className="btn-secondary !px-3 !py-2 text-xs">
-                        {exporting === `${activeKey}-pdf` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4 mr-1.5" />}
-                        {t('rp_export_pdf')}
-                      </button>
+                      <PdfLangPicker onPick={(lang) => doExport('pdf', lang)}>
+                        <button disabled={!!exporting} className="btn-secondary !px-3 !py-2 text-xs">
+                          {exporting === `${activeKey}-pdf` ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4 mr-1.5" />}
+                          {t('rp_export_pdf')}
+                        </button>
+                      </PdfLangPicker>
                     </div>
                   </div>
                 </div>

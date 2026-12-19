@@ -4,6 +4,7 @@ import { Building2, Save, Plus, Trash2, Edit, FileText, Calendar, Clock, Pencil 
 import { useSettingsStore } from '../store/settingsStore';
 import { generateClientPdf } from '../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
+import { PdfLangPicker } from './ui/PdfLangMenu';
 import { useSaveConfirm, useConfirm } from './SaveConfirmProvider';
 import api from '../lib/api';
 import toast from 'react-hot-toast';
@@ -603,28 +604,29 @@ export default function ClientDetails({
         <div className="flex items-center gap-2 justify-end w-full">
           {!isEditing ? (
             <>
-              <button
-                type="button"
-                onClick={async () => {
-                  const company = useSettingsStore.getState().company;
-                  try {
-                    const { blob, filename } = await generateClientPdf(clientData, company, { autoSave: false });
-                    await archiveAndDownloadPdf({
-                      pdfBlob: blob,
-                      defaultFilename: filename,
-                      sourceType: 'client',
-                      sourceId: clientData.id,
-                      sourceReference: clientData.name || String(clientData.id),
-                    });
-                  } catch {
-                    toast.error(t('error_pdf', 'Failed to generate PDF'));
-                  }
-                }}
-                className="btn-secondary flex items-center gap-1.5 text-sm"
-                title={t('download_client_pdf', { name: clientData.name, defaultValue: 'Download client profile PDF: {{name}}' })}
-              >
-                <FileText className="w-4 h-4" />{t('pdf', 'PDF')}
-              </button>
+              <PdfLangPicker onPick={async (lang) => {
+                const company = useSettingsStore.getState().company;
+                try {
+                  const { blob, filename } = await generateClientPdf(clientData, company, { autoSave: false, lang });
+                  await archiveAndDownloadPdf({
+                    pdfBlob: blob,
+                    defaultFilename: filename,
+                    sourceType: 'client',
+                    sourceId: clientData.id,
+                    sourceReference: clientData.name || String(clientData.id),
+                  });
+                } catch {
+                  toast.error(t('error_pdf', 'Failed to generate PDF'));
+                }
+              }}>
+                <button
+                  type="button"
+                  className="btn-secondary flex items-center gap-1.5 text-sm"
+                  title={t('download_client_pdf', { name: clientData.name, defaultValue: 'Download client profile PDF: {{name}}' })}
+                >
+                  <FileText className="w-4 h-4" />{t('pdf', 'PDF')}
+                </button>
+              </PdfLangPicker>
               <button
                 type="button"
                 onClick={() => {

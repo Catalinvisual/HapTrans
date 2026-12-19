@@ -22,6 +22,7 @@ import { useTableShortcuts } from '../hooks/useTableShortcuts';
 import { useSettingsStore } from '../store/settingsStore';
 import { generateClientPdf } from '../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
 import InactiveSection from '../components/ui/InactiveSection';
 import StatusBadge from '../components/ui/StatusBadge';
 
@@ -194,9 +195,9 @@ export default function ClientsPage() {
         <div className="flex items-center justify-end gap-0.5" onClick={e => e.stopPropagation()}>
           <button onClick={(e) => toggleClientActive(c, e)} className={`p-1 rounded-lg hover:bg-surface transition-colors ${isClientActive(c) ? 'text-text-secondary hover:text-amber-600' : 'text-emerald-600 hover:text-emerald-700'}`} title={t(isClientActive(c) ? 'inactive_toggle_deactivate' : 'inactive_toggle_reactivate', isClientActive(c) ? 'Move to inactive' : 'Reactivate')}><Power className="w-3.5 h-3.5" /></button>
           <button onClick={() => setSelectedClient(c)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('viewDetails', 'View Details')}><Eye className="w-3.5 h-3.5" /></button>
-          <button onClick={async () => {
+          <PdfLangPicker onPick={async (lang) => {
             try {
-              const { blob, filename } = await generateClientPdf(c, company, { autoSave: false });
+              const { blob, filename } = await generateClientPdf(c, company, { autoSave: false, lang });
               await archiveAndDownloadPdf({
                 pdfBlob: blob,
                 defaultFilename: filename,
@@ -207,7 +208,7 @@ export default function ClientsPage() {
             } catch (err) {
               toast.error(t('error_pdf', 'Failed to generate PDF'));
             }
-          }} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_client_pdf', { name: c.name, defaultValue: 'Download client profile PDF: {{name}}' })} aria-label={t('download_client_pdf', { name: c.name, defaultValue: 'Download client profile PDF: {{name}}' })}><FileText className="w-3.5 h-3.5" aria-hidden="true" /></button>
+          }}><button className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_client_pdf', { name: c.name, defaultValue: 'Download client profile PDF: {{name}}' })} aria-label={t('download_client_pdf', { name: c.name, defaultValue: 'Download client profile PDF: {{name}}' })}><FileText className="w-3.5 h-3.5" aria-hidden="true" /></button></PdfLangPicker>
           <button onClick={() => setSelectedClient(c)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('edit')}><Pencil className="w-3.5 h-3.5" /></button>
           <button onClick={() => handleDelete(c.id)} className="p-1 text-text-secondary hover:text-error rounded-lg hover:bg-red-50 transition-colors" title={t('delete')}><Trash2 className="w-3.5 h-3.5" /></button>
         </div>

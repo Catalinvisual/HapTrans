@@ -3,25 +3,23 @@ import autoTable from 'jspdf-autotable';
 import type { CompanySettings } from '../store/settingsStore';
 import { format } from 'date-fns';
 import { fmtNumber } from './format';
-import i18n from './i18n';
 import { fuelTypeLabel, getTruckFuelProfile } from './truckFuel';
 import { getCleanOrderFilename, getCleanProfileFilename, getCleanTripFilename } from './filenameUtils';
 import { composeAddress } from './address';
 import { transportTypeLabel } from './transportType';
 import { driverDisplayName, driverEntityDisplayName } from './driverName';
-import { drawPdfHeader, finishPdf, pdfSafe, pdfSectionTitle } from './pdfTheme';
+import {
+  drawPdfHeader, finishPdf, pdfSafe, pdfSectionTitle,
+  PDF_HEAD_STYLES, PDF_TABLE_STYLES, PDF_ALT_ROW_STYLES, PDF_INK, PDF_MUTED, PDF_LINE,
+} from './pdfTheme';
+import i18n from './i18n';
+import { getPdfLang, normalizePdfLang, pdfStatusLabel, pdfTranslator } from './pdfLang';
 
 // ─── Formatting Helpers ────────────────────────────────────────────────────────
 
-function normalizeText(text: string): string {
+function normalizeText(text: unknown): string {
   return pdfSafe(text);
 }
-
-function formatStatus(status: string): string {
-  if (!status) return '—';
-  return status.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-}
-
 
 const fmtDate = (d: any) => {
   if (!d) return '—';
@@ -42,8 +40,6 @@ export async function createBaseDocument(title: string, company: CompanySettings
     title,
     company,
     unit: 'pt',
-    // The address, phone and email are printed once, centred in the header; this
-    // block keeps only the fiscal data that has no other place on the page.
     details: company
       ? [
           company.cui ? `VAT: ${company.cui}` : '',
@@ -54,39 +50,53 @@ export async function createBaseDocument(title: string, company: CompanySettings
   return { doc, pageWidth: header.pageWidth, startY: header.startY, title };
 }
 
+/** Shared profile table: label column wide enough for every language, wrapped text. */
+function profileTable(doc: jsPDF, startY: number, t: (key: string, fallback?: string) => string, head: [string, string], rows: Array<[string, string]>, labelWidth = 195) {
+  autoTable(doc, {
+    startY,
+    theme: 'grid',
+    head: [head],
+    body: rows.map(([label, value]) => [normalizeText(label), normalizeText(value)]),
+    headStyles: { ...PDF_HEAD_STYLES, fontSize: 9.5, cellPadding: 6 },
+    styles: { ...PDF_TABLE_STYLES, fontSize: 9.5, cellPadding: 6, overflow: 'linebreak', valign: 'middle' },
+    alternateRowStyles: PDF_ALT_ROW_STYLES,
+    columnStyles: {
+      0: { fontStyle: 'bold', textColor: PDF_INK, cellWidth: labelWidth, fillColor: [248, 250, 252] },
+      1: { cellWidth: 'auto' },
+    },
+    margin: { left: 40, right: 40 },
+  });
+  void t;
+  return (doc as any).lastAutoTable.finalY;
+}
+
 // ─── Generators ──────────────────────────────────────────────────────────────
 
-export async function generateOrderPdf(order: any, company: CompanySettings | null, options?: { autoSave?: boolean }) {
-  const { doc, startY } = await createBaseDocument(`Transport Order: ${order?.orderNumber || 'N/A'}`, company, 'landscape');
+export async function generateOrderPdf(order: any, company: CompanySettings | null, options?: { autoSave?: boolean; lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
+  const { doc, startY } = await createBaseDocument(`${t('orders_title')}: ${order?.orderNumber || 'N/A'}`, company, 'landscape');
   let currentY = startY;
 
-  // Order Info Section
-  pdfSectionTitle(doc, 'General Information', 40, currentY, 'pt');
-  currentY += 15;
+  pdfSectionTitle(doc, t('o_general_info'), 40, currentY, 'pt');
+  currentY += 14;
 
-  // The order number and the customer's reference already appear in the stop and
-  // order blocks below, so the header block does not repeat them.
   autoTable(doc, {
     startY: currentY,
     theme: 'plain',
-    styles: { halign: 'left', fontSize: 10, cellPadding: 3, textColor: [71, 85, 105] },
-    columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 100 } },
+    styles: { halign: 'left', fontSize: 10, cellPadding: 3, textColor: [71, 85, 105], overflow: 'linebreak' },
+    columnStyles: { 0: { fontStyle: 'bold', textColor: PDF_INK, cellWidth: 140 } },
     body: [
-      ['Status', formatStatus(order?.status)],
-      ['Client', normalizeText(order?.client?.name || '—')],
-      ['Price', `€ ${order?.price || 0}`],
-      ['Transport Type', transportTypeLabel(order?.transportType)],
+      [t('f_status'), pdfStatusLabel(order?.status, t)],
+      [t('o_client'), normalizeText(order?.client?.name || '—')],
+      [t('o_price'), `€ ${order?.price || 0}`],
+      [t('o_transport_type'), transportTypeLabel(order?.transportType)],
     ],
-    margin: { left: 40 },
+    margin: { left: 40, right: 40 },
   });
-  currentY = (doc as any).lastAutoTable.finalY + 30;
+  currentY = (doc as any).lastAutoTable.finalY + 24;
 
-  // Routes and cargo are printed as pairs: every stop is its own route and the
-  // goods carried on that leg sit directly under it, so the reader never has to
-  // guess which cargo belongs to which route.
   const cargoRows = (order?.cargoItems || []).map((c: any) => {
-    // The UN number, class and packing group have their own ADR 5.4 table further
-    // down; here the reader only needs the answer whether the line is ADR or not.
     const hasAdr = Boolean(c.isAdr || c.unNumber || c.adrClass);
     return [
       normalizeText(c.description || '—'),
@@ -94,21 +104,22 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
       c.unit || '—',
       c.weightKg ? `${c.weightKg} kg` : '—',
       c.ldm ? `${c.ldm} ldm` : '—',
-      hasAdr ? 'Yes' : 'No',
+      hasAdr ? t('f_yes') : t('f_no'),
     ];
   });
 
   const drawCargoTable = (startY: number) => {
     autoTable(doc, {
       startY,
-      head: [['Description', 'Qty', 'Unit', 'Weight', 'LDM', 'ADR']],
+      head: [[t('o_description'), t('o_qty'), t('o_unit'), t('o_weight'), t('o_ldm'), t('o_adr')]],
       body: cargoRows,
       theme: 'grid',
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
-      bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105] },
+      headStyles: { ...PDF_HEAD_STYLES, fontSize: 9 },
+      styles: { ...PDF_TABLE_STYLES, fontSize: 9, overflow: 'linebreak' },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
       margin: { left: 40, right: 40 },
     });
-    return (doc as any).lastAutoTable.finalY + 26;
+    return (doc as any).lastAutoTable.finalY + 22;
   };
 
   const stops = (order?.stops || [])
@@ -143,47 +154,44 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
 
   const drawCargoBlock = (startY: number) => {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor(30, 41, 59);
-    doc.text('Cargo Details', 40, startY);
-    let nextY = startY + 8;
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PDF_INK);
+    doc.text(t('o_cargo_details'), 40, startY);
+    const nextY = startY + 8;
     if (cargoRows.length > 0) return drawCargoTable(nextY);
     const description = normalizeText(order?.cargoDetails || '');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9);
     doc.setTextColor(71, 85, 105);
-    doc.text(description || 'No cargo details provided.', 40, nextY + 6);
+    doc.text(doc.splitTextToSize(description || t('o_no_cargo'), 760), 40, nextY + 6);
     return nextY + (description ? 28 : 20);
   };
 
   if (stops.length === 0) {
-    // Nothing to pair the goods with: keep one plain cargo section.
     currentY = drawCargoBlock(currentY + 4);
   }
 
   stops.forEach((s: any, index: number) => {
     const isPickup = s.type === 'pickup';
-    const typeStr = isPickup ? 'PICKUP' : String(s.type || 'delivery').toUpperCase();
-    // The place stays in the Location row below: a long company name in the
-    // heading would run past the page margin.
-    pdfSectionTitle(doc, `Route ${index + 1} · ${typeStr}`, 40, currentY, 'pt');
-    currentY += 12;
+    const isDropoff = s.type === 'dropoff' || s.type === 'delivery';
+    const typeStr = isPickup ? t('st_pickup') : isDropoff ? t('st_delivery') : pdfStatusLabel(s.type, t);
+    pdfSectionTitle(doc, `${t('o_route')} ${index + 1} · ${typeStr}`, 40, currentY, 'pt');
+    currentY += 10;
 
     const date = `${fmtDate(s.dateFrom)}${s.timeFrom ? ' ' + s.timeFrom : ''}`;
-    // Route details in their own coloured columns, the same table language as the
-    // cargo block below them.
     autoTable(doc, {
       startY: currentY,
-      head: [['Location', 'Date/Time', 'Reference']],
+      head: [[t('o_location'), t('o_date_time'), t('o_reference')]],
       body: [[
         normalizeText(stopAddress(s) || '—'),
         date,
         normalizeText(stopReference(s)),
       ]],
       theme: 'grid',
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 9 },
-      bodyStyles: { halign: 'left', fontSize: 9, textColor: [71, 85, 105], cellPadding: 4 },
-      columnStyles: { 0: { cellWidth: 420 }, 1: { cellWidth: 150 }, 2: { cellWidth: 'auto' } },
+      headStyles: { ...PDF_HEAD_STYLES, fontSize: 9 },
+      styles: { ...PDF_TABLE_STYLES, fontSize: 9, overflow: 'linebreak', cellPadding: 5 },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
+      columnStyles: { 0: { cellWidth: 420 }, 1: { cellWidth: 140 }, 2: { cellWidth: 'auto' } },
       margin: { left: 40, right: 40 },
     });
     currentY = (doc as any).lastAutoTable.finalY + 14;
@@ -194,11 +202,12 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
   // Official ADR 5.4 Dangerous Goods Transport Section
   const adrItems = (order?.cargoItems || []).filter((c: any) => c.isAdr || c.unNumber || c.adrClass);
   if (adrItems.length > 0) {
+    if (currentY > 500) { doc.addPage(); currentY = 60; }
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor(180, 83, 9); // amber-700
-    doc.text('ADR 5.4 Dangerous Goods Transport Declaration (Regulament ADR UNECE)', 40, currentY);
-    currentY += 8;
+    doc.setFontSize(10.5);
+    doc.setTextColor(180, 83, 9);
+    doc.text(doc.splitTextToSize(t('o_adr_title'), 760), 40, currentY);
+    currentY += 12;
 
     const adrTableData = adrItems.map((c: any, i: number) => [
       i + 1,
@@ -208,18 +217,19 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
       c.packingGroup || '—',
       c.tunnelRestrictionCode ? `(${c.tunnelRestrictionCode})` : '—',
       c.transportCategory !== undefined ? String(c.transportCategory) : '—',
-      c.adrPoints !== undefined ? `${c.adrPoints} pts` : '—',
-      normalizeText(c.adrDeclarationText || `${c.unNumber || ''} ${c.properShippingName || ''}, ${c.adrClass || ''}`)
+      c.adrPoints !== undefined ? String(c.adrPoints) : '—',
+      normalizeText(c.adrDeclarationText || `${c.unNumber || ''} ${c.properShippingName || ''}, ${c.adrClass || ''}`),
     ]);
 
     autoTable(doc, {
       startY: currentY,
-      head: [['#', 'UN #', 'Proper Shipping Name', 'Class', 'PG', 'Tunnel', 'Cat', 'Points', 'ADR 5.4 Declaration']],
+      head: [['#', 'UN', t('o_proper_shipping_name'), t('o_class'), t('o_pg'), t('o_tunnel'), t('o_cat'), t('o_points'), t('o_adr_decl')]],
       body: adrTableData,
       theme: 'grid',
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 8 },
-      bodyStyles: { halign: 'left', fontSize: 8, textColor: [30, 41, 59] },
-      columnStyles: { 8: { fontStyle: 'bold', cellWidth: 220 } },
+      headStyles: { ...PDF_HEAD_STYLES, fontSize: 8 },
+      styles: { ...PDF_TABLE_STYLES, fontSize: 8, overflow: 'linebreak' },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
+      columnStyles: { 8: { fontStyle: 'bold', cellWidth: 200 } },
       margin: { left: 40, right: 40 },
     });
   }
@@ -235,29 +245,22 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
   return { doc, blob: doc.output('blob'), filename };
 }
 
-export async function generateClientPdf(client: any, company: CompanySettings | null, options?: { autoSave?: boolean }) {
-  const { doc, startY } = await createBaseDocument(`Client Profile: ${client?.name || 'N/A'}`, company, 'landscape');
-  let currentY = startY;
+export async function generateClientPdf(client: any, company: CompanySettings | null, options?: { autoSave?: boolean; lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
+  const { doc, startY } = await createBaseDocument(`${t('profile_client_title')}: ${client?.name || 'N/A'}`, company, 'landscape');
 
-  autoTable(doc, {
-    startY: currentY,
-    theme: 'grid',
-    head: [['Field', 'Details']],
-    styles: { halign: 'left', fontSize: 10, cellPadding: 5 },
-    columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 150, fillColor: [248, 250, 252] } },
-    body: [
-      ['Client Name', client?.name || '—'],
-      ['Registration Number', client?.regNo || '—'],
-      ['VAT Number', client?.vatNo || '—'],
-      ['Type', client?.type?.toUpperCase() || '—'],
-      ['Address', `${client?.address || ''}\n${client?.city || ''} ${client?.postalCode || ''}\n${client?.country || ''}`.trim() || '—'],
-      ['Contact Email', client?.email || '—'],
-      ['Contact Phone', client?.phone || '—'],
-      ['Payment Terms', client?.paymentTermsDays ? `${client.paymentTermsDays} days` : '—'],
-      ['Status', client?.status || 'active'],
-    ],
-    margin: { left: 40, right: 40 },
-  });
+  profileTable(doc, startY, t, [t('f_field'), t('f_details')], [
+    [t('f_client_name'), client?.name || '—'],
+    [t('f_registration_number'), client?.regNo || '—'],
+    [t('f_vat_number'), client?.vatNo || '—'],
+    [t('f_type'), client?.type ? pdfStatusLabel(client.type, t) : '—'],
+    [t('f_address'), `${client?.address || ''}\n${client?.city || ''} ${client?.postalCode || ''}\n${client?.country || ''}`.trim() || '—'],
+    [t('f_contact_email'), client?.email || '—'],
+    [t('f_contact_phone'), client?.phone || '—'],
+    [t('f_payment_terms'), client?.paymentTermsDays ? `${client.paymentTermsDays} ${t('f_days')}` : '—'],
+    [t('f_status'), pdfStatusLabel(client?.isActive === false ? 'inactive' : (client?.status || 'active'), t)],
+  ]);
 
   const filename = getCleanProfileFilename('Client', client?.name);
   finishPdf(doc);
@@ -268,32 +271,30 @@ export async function generateClientPdf(client: any, company: CompanySettings | 
   return { doc, blob: doc.output('blob'), filename };
 }
 
-export async function generateTruckPdf(truck: any, company: CompanySettings | null, options?: { autoSave?: boolean }) {
-  const { doc, startY } = await createBaseDocument(`Truck Profile: ${truck?.plateNumber || 'N/A'}`, company, 'landscape');
-  let currentY = startY;
+export async function generateTruckPdf(truck: any, company: CompanySettings | null, options?: { autoSave?: boolean; lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
+  const { doc, startY } = await createBaseDocument(`${t('profile_truck_title')}: ${truck?.plateNumber || 'N/A'}`, company, 'landscape');
 
-  autoTable(doc, {
-    startY: currentY,
-    theme: 'grid',
-    head: [['Specification', 'Value']],
-    styles: { halign: 'left', fontSize: 10, cellPadding: 5 },
-    columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 150, fillColor: [248, 250, 252] } },
-    body: [
-      ['Plate Number', truck?.plateNumber || '—'],
-      ['Brand & Model', `${truck?.brand || ''} ${truck?.model || ''}`.trim() || '—'],
-      [i18n.t('vin', 'VIN'), truck?.vin || '—'],
-      [i18n.t('registration_country', 'Registration country'), truck?.registrationCountry || '—'],
-      ['Status', truck?.status?.toUpperCase() || '—'],
-      ['Max Weight (kg)', truck?.maxWeightKg ? truck.maxWeightKg.toString() : '—'],
-      ['Max Pallets', truck?.maxPallets ? truck.maxPallets.toString() : '—'],
-      [i18n.t('truck_fuel_type', 'Fuel / energy type'), truck?.fuelType ? fuelTypeLabel(truck.fuelType, i18n.t.bind(i18n)) : i18n.t('truck_fuel_not_configured', 'Fuel type not configured')],
-      [i18n.t('truck_fuel_consumption', 'Consumption'), truck?.fuelConsumption ? `${fmtNumber(truck.fuelConsumption, 1)} ${getTruckFuelProfile(truck.fuelType)?.unit || ''}`.trim() : '—'],
-      [i18n.t('euronorm', 'Emission Standard'), truck?.euronorm || '—'],
-      ['Current Driver', driverEntityDisplayName(truck?.driver)],
-      ['Odometer', truck?.currentOdometer ? `${fmtNumber(truck.currentOdometer)} km` : '—'],
-    ],
-    margin: { left: 40, right: 40 },
-  });
+  const fuelT = i18n.getFixedT(lang) as any;
+  const fuelText = truck?.fuelType
+    ? fuelTypeLabel(truck.fuelType, fuelT)
+    : t('f_fuel_not_configured');
+
+  profileTable(doc, startY, t, [t('f_specification'), t('f_value')], [
+    [t('f_plate_number'), truck?.plateNumber || '—'],
+    [t('f_brand_model'), `${truck?.brand || ''} ${truck?.model || ''}`.trim() || '—'],
+    [t('f_vin'), truck?.vin || '—'],
+    [t('f_registration_country'), truck?.registrationCountry || '—'],
+    [t('f_status'), pdfStatusLabel(truck?.status, t)],
+    [t('f_max_weight'), truck?.maxWeightKg ? truck.maxWeightKg.toString() : '—'],
+    [t('f_max_pallets'), truck?.maxPallets ? truck.maxPallets.toString() : '—'],
+    [t('f_fuel_type'), fuelText],
+    [t('f_consumption'), truck?.fuelConsumption ? `${fmtNumber(truck.fuelConsumption, 1)} ${getTruckFuelProfile(truck.fuelType)?.unit || ''}`.trim() : '—'],
+    [t('f_emission_standard'), truck?.euronorm || '—'],
+    [t('f_current_driver'), driverEntityDisplayName(truck?.driver) || '—'],
+    [t('f_odometer'), truck?.currentOdometer ? `${fmtNumber(truck.currentOdometer)} km` : '—'],
+  ]);
 
   const filename = getCleanProfileFilename('Truck', truck?.plateNumber);
   finishPdf(doc);
@@ -304,28 +305,21 @@ export async function generateTruckPdf(truck: any, company: CompanySettings | nu
   return { doc, blob: doc.output('blob'), filename };
 }
 
-export async function generateTrailerPdf(trailer: any, company: CompanySettings | null, options?: { autoSave?: boolean }) {
-  const { doc, startY } = await createBaseDocument(`Trailer Profile: ${trailer?.plateNumber || 'N/A'}`, company, 'landscape');
-  let currentY = startY;
+export async function generateTrailerPdf(trailer: any, company: CompanySettings | null, options?: { autoSave?: boolean; lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
+  const { doc, startY } = await createBaseDocument(`${t('profile_trailer_title')}: ${trailer?.plateNumber || 'N/A'}`, company, 'landscape');
 
-  autoTable(doc, {
-    startY: currentY,
-    theme: 'grid',
-    head: [['Specification', 'Value']],
-    styles: { halign: 'left', fontSize: 10, cellPadding: 5 },
-    columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 150, fillColor: [248, 250, 252] } },
-    body: [
-      ['Plate Number', trailer?.plateNumber || '—'],
-      ['Type', trailer?.type?.toUpperCase() || '—'],
-      ['Status', trailer?.status?.toUpperCase() || '—'],
-      ['Brand & Model', `${trailer?.brand || ''} ${trailer?.model || ''}`.trim() || '—'],
-      ['Max Weight (kg)', trailer?.maxWeightKg ? trailer.maxWeightKg.toString() : '—'],
-      ['Max Pallets', trailer?.maxPallets ? trailer.maxPallets.toString() : '—'],
-      ['Volume (cbm)', trailer?.volumeCbm ? trailer.volumeCbm.toString() : '—'],
-      ['Dimensions (L x W x H)', `${trailer?.lengthCm || 0} x ${trailer?.widthCm || 0} x ${trailer?.heightCm || 0} cm`],
-    ],
-    margin: { left: 40, right: 40 },
-  });
+  profileTable(doc, startY, t, [t('f_specification'), t('f_value')], [
+    [t('f_plate_number'), trailer?.plateNumber || '—'],
+    [t('f_type'), trailer?.type ? pdfStatusLabel(trailer.type, t) : '—'],
+    [t('f_status'), pdfStatusLabel(trailer?.status, t)],
+    [t('f_brand_model'), `${trailer?.brand || ''} ${trailer?.model || ''}`.trim() || '—'],
+    [t('f_max_weight'), trailer?.maxWeightKg ? trailer.maxWeightKg.toString() : '—'],
+    [t('f_max_pallets'), trailer?.maxPallets ? trailer.maxPallets.toString() : '—'],
+    [t('f_volume_cbm'), trailer?.volumeCbm ? trailer.volumeCbm.toString() : '—'],
+    [t('f_dimensions'), `${trailer?.lengthCm || 0} x ${trailer?.widthCm || 0} x ${trailer?.heightCm || 0} cm`],
+  ]);
 
   const filename = getCleanProfileFilename('Trailer', trailer?.plateNumber);
   finishPdf(doc);
@@ -336,32 +330,25 @@ export async function generateTrailerPdf(trailer: any, company: CompanySettings 
   return { doc, blob: doc.output('blob'), filename };
 }
 
-export async function generateDriverPdf(driver: any, company: CompanySettings | null, options?: { autoSave?: boolean }) {
-  const driverName = driverEntityDisplayName(driver) || 'Driver';
-  const { doc, startY } = await createBaseDocument(`Driver Profile: ${driverName}`, company, 'landscape');
-  let currentY = startY;
+export async function generateDriverPdf(driver: any, company: CompanySettings | null, options?: { autoSave?: boolean; lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
+  const driverName = driverEntityDisplayName(driver) || '—';
+  const { doc, startY } = await createBaseDocument(`${t('profile_driver_title')}: ${driverName}`, company, 'landscape');
 
-  autoTable(doc, {
-    startY: currentY,
-    theme: 'grid',
-    head: [['Information', 'Details']],
-    styles: { halign: 'left', fontSize: 10, cellPadding: 5 },
-    columnStyles: { 0: { fontStyle: 'bold', textColor: [30, 41, 59], cellWidth: 150, fillColor: [248, 250, 252] } },
-    body: [
-      ['Full Name', driverName],
-      ['Email', driver?.user?.email || '—'],
-      ['Phone', driver?.phone || driver?.user?.phone || '—'],
-      ['Status', (driver?.status || 'active').toUpperCase()],
-      ['License Number', driver?.licenseNumber || '—'],
-      ['License Expiry', fmtDate(driver?.licenseExpiry)],
-      ['Medical Expiry', fmtDate(driver?.medicalExpiry)],
-      ['Tachograph Card Expiry', fmtDate(driver?.tachoCardExpiry)],
-      ['Gross Salary', driver?.grossSalary ? `€${fmtNumber(driver.grossSalary)}` : (driver?.user?.grossSalary ? `€${fmtNumber(driver.user.grossSalary)}` : '—')],
-      ['Daily Allowance', driver?.dailyRate ? `€${fmtNumber(driver.dailyRate)}` : (driver?.user?.dailyRate ? `€${fmtNumber(driver.user.dailyRate)}` : '—')],
-      ['Assigned Truck', driver?.assignedTruck?.plateNumber || driver?.truck?.plateNumber || '—'],
-    ],
-    margin: { left: 40, right: 40 },
-  });
+  profileTable(doc, startY, t, [t('f_information'), t('f_details')], [
+    [t('f_full_name'), driverName],
+    [t('f_email'), driver?.user?.email || '—'],
+    [t('f_phone'), driver?.phone || driver?.user?.phone || '—'],
+    [t('f_status'), pdfStatusLabel(driver?.isActive === false ? 'inactive' : (driver?.status || 'active'), t)],
+    [t('f_license_number'), driver?.licenseNumber || '—'],
+    [t('f_license_expiry'), fmtDate(driver?.licenseExpiry)],
+    [t('f_medical_expiry'), fmtDate(driver?.medicalExpiry)],
+    [t('f_tacho_expiry'), fmtDate(driver?.tachoCardExpiry)],
+    [t('f_gross_salary'), driver?.grossSalary ? `€${fmtNumber(driver.grossSalary)}` : (driver?.user?.grossSalary ? `€${fmtNumber(driver.user.grossSalary)}` : '—')],
+    [t('f_daily_allowance'), driver?.dailyRate ? `€${fmtNumber(driver.dailyRate)}` : (driver?.user?.dailyRate ? `€${fmtNumber(driver.user.dailyRate)}` : '—')],
+    [t('f_assigned_truck'), driver?.assignedTruck?.plateNumber || driver?.truck?.plateNumber || '—'],
+  ]);
 
   const filename = getCleanProfileFilename('Driver', driverName);
   finishPdf(doc);
@@ -372,55 +359,52 @@ export async function generateDriverPdf(driver: any, company: CompanySettings | 
   return { doc, blob: doc.output('blob'), filename };
 }
 
-export async function generateTripPdf(trip: any, company: CompanySettings | null, options?: { autoSave?: boolean }) {
-  const tripNum = trip?.tripNumber || trip?.referenceNumber || (trip?.id ? `TRP-${String(trip.id).slice(0, 8)}` : 'Trip');
-  const { doc, startY } = await createBaseDocument(`Trip Sheet: ${tripNum}`, company, 'landscape');
+export async function generateTripPdf(trip: any, company: CompanySettings | null, options?: { autoSave?: boolean; lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
+  const tripNum = trip?.tripNumber || trip?.referenceNumber || (trip?.id ? `TRP-${String(trip.id).slice(0, 8)}` : t('d_trip'));
+  const { doc, startY } = await createBaseDocument(`${t('trip_sheet_title')}: ${tripNum}`, company, 'landscape');
   let currentY = startY;
 
-  // Same resolver the trip page uses, so a driver attached to the truck or a
-  // subcontractor driver is never printed as "—".
   const driverName = driverDisplayName(trip) || trip?.driverName || '—';
   const truckPlate = trip?.truck?.plateNumber || trip?.truckPlate || trip?.carrierTruckPlate || '—';
-  // The trailer can hang on the trip or, when it was hooked to the truck, on
-  // the truck record itself — the same fallback the trip page shows.
   const trailerPlate = trip?.trailer?.plateNumber || trip?.truck?.trailer?.plateNumber || trip?.trailerPlate || trip?.carrierTrailerPlate || '—';
   const dispatcherName = trip?.dispatcher?.name || trip?.dispatcher?.email || '—';
   const carrierName = trip?.carrierName || '—';
 
-  // 1. Trip Specifications & Assignments Table
   autoTable(doc, {
     startY: currentY,
     theme: 'grid',
-    head: [['Trip Specification', 'Details', 'Planning & Timing', 'Schedule']],
-    styles: { halign: 'left', fontSize: 9, cellPadding: 4 },
-    headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold' },
+    head: [[t('t_spec'), t('f_details'), t('t_planning_timing'), t('t_schedule')]],
+    headStyles: { ...PDF_HEAD_STYLES, fontSize: 9 },
+    styles: { ...PDF_TABLE_STYLES, fontSize: 9, cellPadding: 5, overflow: 'linebreak' },
+    alternateRowStyles: PDF_ALT_ROW_STYLES,
     columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 120, fillColor: [248, 250, 252] },
-      1: { cellWidth: 260 },
-      2: { fontStyle: 'bold', cellWidth: 120, fillColor: [248, 250, 252] },
-      3: { cellWidth: 260 },
+      0: { fontStyle: 'bold', cellWidth: 150, fillColor: [248, 250, 252] },
+      1: { cellWidth: 250 },
+      2: { fontStyle: 'bold', cellWidth: 150, fillColor: [248, 250, 252] },
+      3: { cellWidth: 250 },
     },
     body: [
-      ['Status', formatStatus(trip?.status), 'Planned Departure', fmtDateTime(trip?.plannedDeparture)],
-      ['Truck Plate', truckPlate, 'Planned Arrival', fmtDateTime(trip?.plannedArrival)],
-      ['Trailer Plate', trailerPlate, 'Actual Departure', fmtDateTime(trip?.actualDeparture)],
-      ['Assigned Driver', driverName, 'Actual Arrival', fmtDateTime(trip?.actualArrival)],
-      ['Carrier (Subcontractor)', carrierName, 'Total Distance', trip?.distanceKm ? `${fmtNumber(trip.distanceKm)} km` : '—'],
-      ['Dispatcher', dispatcherName, 'Orders', String((trip?.orders || []).length)],
+      [t('f_status'), pdfStatusLabel(trip?.status, t), t('t_planned_departure'), fmtDateTime(trip?.plannedDeparture)],
+      [t('t_truck_plate'), truckPlate, t('t_planned_arrival'), fmtDateTime(trip?.plannedArrival)],
+      [t('t_trailer_plate'), trailerPlate, t('t_actual_departure'), fmtDateTime(trip?.actualDeparture)],
+      [t('t_assigned_driver'), driverName, t('t_actual_arrival'), fmtDateTime(trip?.actualArrival)],
+      [t('t_carrier'), carrierName, t('t_total_distance'), trip?.distanceKm ? `${fmtNumber(trip.distanceKm)} km` : '—'],
+      [t('t_dispatcher'), dispatcherName, t('t_orders'), String((trip?.orders || []).length)],
     ],
     margin: { left: 40, right: 40 },
   });
 
-  currentY = (doc as any).lastAutoTable.finalY + 15;
+  currentY = (doc as any).lastAutoTable.finalY + 18;
 
-  // 2. Stops / Route Schedule Table
   const stops = (trip?.stops || []).slice().sort((a: any, b: any) => (a.sequence || 0) - (b.sequence || 0));
   if (stops.length > 0) {
-    pdfSectionTitle(doc, 'Route & Itinerary Stops', 40, currentY, 'pt');
-    currentY += 6;
+    pdfSectionTitle(doc, t('t_route_stops'), 40, currentY, 'pt');
+    currentY += 8;
 
     const stopRows = stops.map((s: any, idx: number) => {
-      const typeStr = (s.type || 'Stop').toUpperCase();
+      const typeStr = s.type === 'pickup' ? t('st_pickup') : s.type === 'delivery' || s.type === 'dropoff' ? t('st_delivery') : pdfStatusLabel(s.type || 'stop', t);
       const locStr = composeAddress(s);
       const schedStr = fmtDateTime(s.plannedDate || s.scheduledArrival || s.arrivalDate || s.time);
       const notes = normalizeText(s.notes || s.instructions || '—');
@@ -436,33 +420,33 @@ export async function generateTripPdf(trip: any, company: CompanySettings | null
     autoTable(doc, {
       startY: currentY,
       theme: 'grid',
-      head: [['#', 'Type', 'Location & Address', 'Scheduled Time', 'Instructions / Notes']],
-      styles: { halign: 'left', fontSize: 8.5, cellPadding: 4 },
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold' },
+      head: [['#', t('f_type'), t('t_location_address'), t('t_scheduled_time'), t('t_instructions')]],
+      headStyles: { ...PDF_HEAD_STYLES, fontSize: 8.5 },
+      styles: { ...PDF_TABLE_STYLES, fontSize: 8.5, cellPadding: 4, overflow: 'linebreak' },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
       columnStyles: {
-        0: { cellWidth: 25 },
-        1: { cellWidth: 65, fontStyle: 'bold' },
-        2: { cellWidth: 320 },
-        3: { cellWidth: 120 },
+        0: { cellWidth: 24 },
+        1: { cellWidth: 80, fontStyle: 'bold' },
+        2: { cellWidth: 300 },
+        3: { cellWidth: 105 },
         4: { cellWidth: 230 },
       },
       body: stopRows,
       margin: { left: 40, right: 40 },
     });
 
-    currentY = (doc as any).lastAutoTable.finalY + 15;
+    currentY = (doc as any).lastAutoTable.finalY + 18;
   }
 
-  // 3. Attached Transport Orders Table
   const orders = trip?.orders || [];
   if (orders.length > 0) {
-    pdfSectionTitle(doc, 'Assigned Transport Orders', 40, currentY, 'pt');
-    currentY += 6;
+    pdfSectionTitle(doc, t('t_assigned_orders'), 40, currentY, 'pt');
+    currentY += 8;
 
     const orderRows = orders.map((o: any, idx: number) => {
       const orderRef = o.orderNumber || o.referenceNumber || `ORD-${String(o.id || '').slice(0, 8)}`;
       const client = o.client?.name || o.clientName || '—';
-      const cargoSummary = (o.cargoItems || []).map((c: any) => `${c.quantity || 1}x ${c.description || 'cargo'}`).join('; ') || 'General cargo';
+      const cargoSummary = (o.cargoItems || []).map((c: any) => `${c.quantity || 1}x ${c.description || t('t_cargo_word')}`).join('; ') || t('t_general_cargo');
       const priceStr = o.price ? `€${fmtNumber(o.price)}` : '—';
       return [
         idx + 1,
@@ -476,22 +460,23 @@ export async function generateTripPdf(trip: any, company: CompanySettings | null
     autoTable(doc, {
       startY: currentY,
       theme: 'grid',
-      head: [['#', 'Order Reference', 'Client', 'Cargo Summary', 'Revenue']],
-      styles: { halign: 'left', fontSize: 8.5, cellPadding: 4 },
-      headStyles: { halign: 'left', fillColor: [255, 237, 227], textColor: [15, 23, 42], fontStyle: 'bold' },
+      head: [['#', t('t_order_ref'), t('o_client'), t('t_cargo_summary'), t('t_revenue')]],
+      headStyles: { ...PDF_HEAD_STYLES, fontSize: 8.5 },
+      styles: { ...PDF_TABLE_STYLES, fontSize: 8.5, cellPadding: 4, overflow: 'linebreak' },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
       columnStyles: {
-        0: { cellWidth: 25 },
-        1: { cellWidth: 140, fontStyle: 'bold' },
-        2: { cellWidth: 200 },
+        0: { cellWidth: 24 },
+        1: { cellWidth: 130, fontStyle: 'bold' },
+        2: { cellWidth: 180 },
         3: { cellWidth: 300 },
-        4: { cellWidth: 95 },
+        4: { cellWidth: 105 },
       },
       body: orderRows,
       margin: { left: 40, right: 40 },
     });
   }
 
-  const rawTripNum = trip?.tripNumber || (trip?.id ? `TRP-${String(trip.id).slice(0, 8)}` : 'Trip');
+  const rawTripNum = trip?.tripNumber || (trip?.id ? `TRP-${String(trip.id).slice(0, 8)}` : t('d_trip'));
   const tripIdentifier = trip?.truck?.plateNumber || driverName;
   const filename = getCleanTripFilename(rawTripNum, tripIdentifier);
   finishPdf(doc);
@@ -502,3 +487,6 @@ export async function generateTripPdf(trip: any, company: CompanySettings | null
   return { doc, blob: doc.output('blob'), filename };
 }
 
+// Keep tree-shaking of unused theme constants predictable.
+void PDF_MUTED;
+void PDF_LINE;

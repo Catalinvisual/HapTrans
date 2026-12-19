@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Truck, Search, Loader2, FileText, Trash2, Download, Activity, Calendar, Coins, Route as RouteIcon, User, Send, Gauge, Clock, Wallet, Receipt, ArrowRight, LayoutGrid } from 'lucide-react';
 import api from '../lib/api';
 import { generateTripPdf } from '../lib/pdfGenerator';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { useSettingsStore } from '../store/settingsStore';
 import { fmtNumber, fmtMoney, fmtKm } from '../lib/format';
@@ -341,12 +342,10 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
             <Send className="w-3.5 h-3.5" />
           </button>
         )}
-        <button
-          onClick={async (e) => {
-            e.stopPropagation();
+        <PdfLangPicker onPick={async (lang) => {
             const company = useSettingsStore.getState().company;
             try {
-              const { blob, filename } = await generateTripPdf(tr, company, { autoSave: false });
+              const { blob, filename } = await generateTripPdf(tr, company, { autoSave: false, lang });
               await archiveAndDownloadPdf({
                 pdfBlob: blob,
                 defaultFilename: filename,
@@ -357,12 +356,14 @@ export default function TripsPage({ embeddedClientId }: { embeddedClientId?: str
             } catch {
               toast.error(t('error_pdf', 'Failed to generate PDF'));
             }
-          }}
-          title={t('download_trip_pdf', { reference: tr.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
-          className="p-1 rounded-md text-text-secondary hover:text-primary hover:bg-primary/10"
-        >
-          <FileText className="w-3.5 h-3.5" />
-        </button>
+          }}>
+          <button
+            title={t('download_trip_pdf', { reference: tr.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
+            className="p-1 rounded-md text-text-secondary hover:text-primary hover:bg-primary/10"
+          >
+            <FileText className="w-3.5 h-3.5" />
+          </button>
+        </PdfLangPicker>
         <button onClick={e => { e.stopPropagation(); setTripToDelete(tr.id); setDeleteModalOpen(true); }} title={t('delete', 'Delete')} className="p-1 rounded-md text-text-secondary hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10">
           <Trash2 className="w-3.5 h-3.5" />
         </button>
@@ -929,11 +930,10 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
             )}
           </div>
           <div className="flex items-center gap-2 ml-auto">
-            <button
-              onClick={async () => {
+            <PdfLangPicker onPick={async (lang) => {
                 const company = useSettingsStore.getState().company;
                 try {
-                  const { blob, filename } = await generateTripPdf(trip, company, { autoSave: false });
+                  const { blob, filename } = await generateTripPdf(trip, company, { autoSave: false, lang });
                   await archiveAndDownloadPdf({
                     pdfBlob: blob,
                     defaultFilename: filename,
@@ -944,13 +944,15 @@ function TripDetailDrawer({ tripId, onClose, onRefetch, onDelete }: TripDetailDr
                 } catch {
                   toast.error(t('error_pdf', 'Failed to generate PDF'));
                 }
-              }}
-              className="btn-secondary flex items-center gap-1.5 text-sm"
-              title={t('download_trip_pdf', { reference: trip.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
-              aria-label={t('download_trip_pdf', { reference: trip.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
-            >
-              <FileText className="w-4 h-4" aria-hidden="true" />{t('pdf', 'PDF')}
-            </button>
+              }}>
+              <button
+                className="btn-secondary flex items-center gap-1.5 text-sm"
+                title={t('download_trip_pdf', { reference: trip.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
+                aria-label={t('download_trip_pdf', { reference: trip.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
+              >
+                <FileText className="w-4 h-4" aria-hidden="true" />{t('pdf', 'PDF')}
+              </button>
+            </PdfLangPicker>
             <button
               onClick={() => {
                 if (onDelete) {

@@ -32,6 +32,7 @@ import toast from 'react-hot-toast';
 import { useSettingsStore } from '../../store/settingsStore';
 import { composeAddress } from '../../lib/address';
 import { generateOrderPdf } from '../../lib/pdfGenerator';
+import { PdfLangPicker } from '../ui/PdfLangMenu';
 import { archiveAndDownloadPdf } from '../../lib/pdfArchiveHelper';
 import { fmtMoney, fmtNumber } from '../../lib/format';
 import api from '../../lib/api';
@@ -779,11 +780,10 @@ export default function OrderDetailDrawer({
               className="mr-auto"
             />
           )}
-          <button
-            onClick={async () => {
+          <PdfLangPicker onPick={async (lang) => {
               const company = useSettingsStore.getState().company;
               try {
-                const { blob, filename } = await generateOrderPdf(order, company, { autoSave: false });
+                const { blob, filename } = await generateOrderPdf(order, company, { autoSave: false, lang });
                 await archiveAndDownloadPdf({
                   pdfBlob: blob,
                   defaultFilename: filename,
@@ -794,20 +794,22 @@ export default function OrderDetailDrawer({
               } catch (e) {
                 toast.error(t('error_pdf', 'Failed to generate PDF'));
               }
-            }}
-            className="btn-secondary flex items-center gap-1.5 text-sm"
-            title={t('download_order_pdf', {
-              reference: order.orderNumber || order.referenceNumber || 'Order',
-              defaultValue: 'Download PDF for order {{reference}}',
-            })}
-            aria-label={t('download_order_pdf', {
-              reference: order.orderNumber || order.referenceNumber || 'Order',
-              defaultValue: 'Download PDF for order {{reference}}',
-            })}
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            {t('pdf', 'PDF')}
-          </button>
+            }}>
+            <button
+              className="btn-secondary flex items-center gap-1.5 text-sm"
+              title={t('download_order_pdf', {
+                reference: order.orderNumber || order.referenceNumber || 'Order',
+                defaultValue: 'Download PDF for order {{reference}}',
+              })}
+              aria-label={t('download_order_pdf', {
+                reference: order.orderNumber || order.referenceNumber || 'Order',
+                defaultValue: 'Download PDF for order {{reference}}',
+              })}
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              {t('pdf', 'PDF')}
+            </button>
+          </PdfLangPicker>
           {onEdit && (
             <button onClick={() => onEdit(order.id)} className="btn-secondary text-sm flex items-center gap-1.5">
               <Pencil className="w-4 h-4" />

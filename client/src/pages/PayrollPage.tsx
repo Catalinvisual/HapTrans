@@ -7,6 +7,9 @@ import toast from 'react-hot-toast';
 
 import CustomSelect from '../components/CustomSelect';
 import { generatePayrollPdf } from '../lib/payrollPdfGenerator';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
+import { fixedTranslator } from '../lib/pdfLang';
+import type { PdfLang } from '../lib/pdfLang';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { matchesSearch } from '../lib/search';
 import Pagination from '../components/Pagination';
@@ -81,9 +84,9 @@ export default function PayrollPage() {
       toast.error(t('errUpdate'));
     }
   };
-  const handleDownloadPdf = async (p: any) => {
+  const handleDownloadPdf = async (p: any, lang?: PdfLang) => {
     try {
-      const { blob, filename } = await generatePayrollPdf(p, t);
+      const { blob, filename } = await generatePayrollPdf(p, fixedTranslator(lang), lang);
       await archiveAndDownloadPdf({
         pdfBlob: blob,
         defaultFilename: filename,
@@ -200,9 +203,11 @@ export default function PayrollPage() {
             { key: 'actions', label: t('status') + ' & ' + t('actions'), align: 'right', sticky: 'right', width: '150px', render: (p: any) => (
               <div className="flex items-center justify-end gap-1">
                 <CustomSelect size="sm" className="w-24" value={p.status} onChange={val => handleUpdate(p.id, 'status', val)} options={statusOptions} />
-                <button onClick={() => handleDownloadPdf(p)} className="p-1.5 text-text-secondary hover:text-primary hover:bg-primary-light rounded-md transition-colors" title={t('download_payslip_for', { name: p.user?.name || '', defaultValue: 'Download payslip for {{name}}' })} aria-label={t('download_payslip_for', { name: p.user?.name || '', defaultValue: 'Download payslip for {{name}}' })}>
-                  <FileText className="w-4 h-4" aria-hidden="true" />
-                </button>
+                <PdfLangPicker onPick={(lang) => handleDownloadPdf(p, lang)}>
+                  <button className="p-1.5 text-text-secondary hover:text-primary hover:bg-primary-light rounded-md transition-colors" title={t('download_payslip_for', { name: p.user?.name || '', defaultValue: 'Download payslip for {{name}}' })} aria-label={t('download_payslip_for', { name: p.user?.name || '', defaultValue: 'Download payslip for {{name}}' })}>
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </PdfLangPicker>
               </div>
             ) },
           ]}

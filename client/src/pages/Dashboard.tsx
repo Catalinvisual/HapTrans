@@ -9,6 +9,9 @@ import toast from 'react-hot-toast';
 import api from '../lib/api';
 import { fmtNumber, fmtPercent } from '../lib/format';
 import { exportDashboardExcel, exportDashboardPdf } from '../lib/dashboardExport';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
+import { fixedTranslator, normalizePdfLang } from '../lib/pdfLang';
+import type { PdfLang } from '../lib/pdfLang';
 import OverviewKpi from '../components/dashboard/OverviewKpi';
 import TodayBoard from '../components/dashboard/TodayBoard';
 import { TrendChart, StatusDonut, CountryBars } from '../components/dashboard/DashboardCharts';
@@ -299,12 +302,15 @@ export default function Dashboard() {
   const refresh = useCallback(() => { void load(true); }, [load]);
   const closeKiosk = useCallback(() => setShowKiosk(false), []);
 
-  const handleExport = useCallback(async (format: 'pdf' | 'xlsx') => {
+  const handleExport = useCallback(async (format: 'pdf' | 'xlsx', pdfLang?: PdfLang) => {
     if (!data || exporting) return;
     setExporting(format);
     try {
       if (format === 'xlsx') await exportDashboardExcel(data, t, lang);
-      else exportDashboardPdf(data, t, lang);
+      else {
+        const chosen = normalizePdfLang(pdfLang) || normalizePdfLang(lang) || 'en';
+        exportDashboardPdf(data, fixedTranslator(chosen), chosen);
+      }
       toast.success(t('dbd_export_done'));
     } catch (err) {
       console.error('Dashboard export failed', err);
@@ -532,16 +538,17 @@ export default function Dashboard() {
                     >
                       {exporting === 'xlsx' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleExport('pdf')}
-                      disabled={!!exporting}
-                      title={t('dbd_export_pdf')}
-                      aria-label={t('dbd_export_pdf')}
-                      className={iconButton}
-                    >
-                      {exporting === 'pdf' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-                    </button>
+                    <PdfLangPicker onPick={(chosen) => handleExport('pdf', chosen)}>
+                      <button
+                        type="button"
+                        disabled={!!exporting}
+                        title={t('dbd_export_pdf')}
+                        aria-label={t('dbd_export_pdf')}
+                        className={iconButton}
+                      >
+                        {exporting === 'pdf' ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+                      </button>
+                    </PdfLangPicker>
                     <button
                       type="button"
                       onClick={() => setShowKiosk(true)}

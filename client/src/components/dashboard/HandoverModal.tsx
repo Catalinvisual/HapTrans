@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -10,6 +10,9 @@ import { formatDelay } from '../../lib/formatDuration';
 import type { OverviewData } from './types';
 import { formatTime, routeText } from './types';
 import { exportHandoverPdf } from '../../lib/dashboardExport';
+import PdfLangSwitch from '../ui/PdfLangMenu';
+import { fixedTranslator, getPdfLang, normalizePdfLang } from '../../lib/pdfLang';
+import type { PdfLang } from '../../lib/pdfLang';
 
 interface HandoverModalProps {
   data: OverviewData;
@@ -32,6 +35,7 @@ export default function HandoverModal({
 }: HandoverModalProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [pdfLang, setPdfLang] = useState<PdfLang>(() => getPdfLang());
 
   const alerts = useMemo(() => data.alerts.filter((alert) => !resolvedIds.has(alert.id)), [data.alerts, resolvedIds]);
   const incidents = alerts.filter((alert) => alert.type === 'incident');
@@ -103,7 +107,15 @@ export default function HandoverModal({
             <button type="button" onClick={copySummary} className="btn-secondary !px-2.5 !py-2 text-[10px]" title={t('dbd_handover_copy')}>
               <Copy className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t('dbd_handover_copy')}</span>
             </button>
-            <button type="button" onClick={() => exportHandoverPdf(data, t, lang, resolvedIds)} className="btn-primary !px-2.5 !py-2 text-[10px]">
+            <PdfLangSwitch value={pdfLang} onChange={setPdfLang} />
+            <button
+              type="button"
+              onClick={() => {
+                const pdfT = fixedTranslator(pdfLang);
+                exportHandoverPdf(data, pdfT, normalizePdfLang(pdfLang) || lang, resolvedIds);
+              }}
+              className="btn-primary !px-2.5 !py-2 text-[10px]"
+            >
               <Download className="h-3.5 w-3.5" /> {t('dbd_handover_print')}
             </button>
             <button type="button" onClick={onClose} className="btn-secondary !p-2" title={t('dbd_close', 'Close')}>

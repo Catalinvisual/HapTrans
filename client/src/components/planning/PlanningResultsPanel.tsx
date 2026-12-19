@@ -34,6 +34,9 @@ import { emissionUnavailableKey, fuelTypeLabel } from '../../lib/truckFuel';
 import { operationalStatusForDisplay } from '../../lib/operationalI18n';
 import { formatAppointmentInstants, OPERATIONAL_TIME_ZONE } from '../../lib/stopAppointment';
 import { formatDelay } from '../../lib/formatDuration';
+import { PdfLangPicker } from '../ui/PdfLangMenu';
+import { fixedTranslator } from '../../lib/pdfLang';
+import type { PdfLang } from '../../lib/pdfLang';
 
 type ViewKey = 'results' | 'route' | 'costs' | 'driver' | 'conflicts' | 'emissions';
 type ExportFormat = 'xlsx' | 'csv' | 'pdf';
@@ -628,10 +631,10 @@ export default function PlanningResultsPanel({
   }, [from, to, t]);
 
   const reportSubtitle = useCallback(
-    (rowCount: number) =>
-      `${t('pr.report_range', 'Range')}: ${rangeLabel} · ${t('pr.generated', 'Generated')}: ${new Date().toLocaleString(
+    (rowCount: number, tr: (key: string, fallbackOrOptions?: any) => string = t) =>
+      `${tr('pr.report_range', 'Range')}: ${rangeLabel} · ${tr('pr.generated', 'Generated')}: ${new Date().toLocaleString(
         appLocale(),
-      )} · ${rowCount} ${t('pr.rows', 'rows')}`,
+      )} · ${rowCount} ${tr('pr.rows', 'rows')}`,
     [rangeLabel, t],
   );
 
@@ -755,37 +758,37 @@ export default function PlanningResultsPanel({
   );
 
   const buildExportFor = useCallback(
-    (target: ViewKey): ExportData => {
+    (target: ViewKey, tr: (key: string, fallbackOrOptions?: any, vars?: any) => string = t): ExportData => {
       const dateTag = new Date().toISOString().slice(0, 10);
       if (target === 'results') {
         const headers: Header[] = [
-          { key: 'trip', label: t('pr.trip', 'Trip') },
-          { key: 'truck', label: t('pr.truck', 'Truck') },
-          { key: 'trailer', label: t('pr.trailer', 'Trailer') },
-          { key: 'driver', label: t('pr.driver', 'Driver') },
-          { key: 'distance', label: t('pr.distance_km', 'Distance (km)'), align: 'right' },
-          { key: 'elapsed', label: `${t('up_elapsed_time', 'Elapsed time')} (min)`, align: 'right' },
-          { key: 'elapsedBasis', label: t('up_elapsed_basis', 'Time basis') },
-          { key: 'driving', label: `${t('pr.driving_time', 'Driving time')} (min)`, align: 'right' },
-          { key: 'waiting', label: `${t('pr.waiting', 'Waiting')} (min)`, align: 'right' },
-          { key: 'loading', label: `${t('pr.loading', 'Loading')} (min)`, align: 'right' },
-          { key: 'unloading', label: `${t('pr.unloading', 'Unloading')} (min)`, align: 'right' },
-          { key: 'departure', label: t('pr.departure', 'Departure') },
-          { key: 'arrival', label: t('pr.arrival', 'Arrival') },
-          { key: 'toll', label: t('pr.toll', 'Toll'), align: 'right' },
-          { key: 'fuel', label: t('pr.fuel', 'Fuel'), align: 'right' },
-          { key: 'driverCost', label: t('pr.driver_cost', 'Driver cost'), align: 'right' },
-          { key: 'other', label: t('pr.other_costs', 'Other costs'), align: 'right' },
-          { key: 'totalCost', label: t('pr.total_cost', 'Total cost'), align: 'right' },
-          { key: 'revenue', label: t('price', 'Price'), align: 'right' },
-          { key: 'costBasis', label: t('up_res_cost_basis', 'Cost basis') },
-          { key: 'emptyKm', label: t('pr.empty_km', 'Empty km'), align: 'right' },
-          { key: 'utilization', label: `${t('pr.utilization', 'Utilization')} (%)`, align: 'right' },
-          { key: 'avgSpeed', label: `${t('pr_avg_speed', 'Average speed')} (km/h)`, align: 'right' },
-          { key: 'planVariance', label: `${t('pr_plan_variance', 'vs. plan')} (min)`, align: 'right' },
-          { key: 'fixedCost', label: t('pr_fixed_cost', 'Fixed cost/trip'), align: 'right' },
-          { key: 'currency', label: t('pr.currency', 'Currency') },
-          { key: 'status', label: t('pr.status', 'Status') },
+          { key: 'trip', label: tr('pr.trip', 'Trip') },
+          { key: 'truck', label: tr('pr.truck', 'Truck') },
+          { key: 'trailer', label: tr('pr.trailer', 'Trailer') },
+          { key: 'driver', label: tr('pr.driver', 'Driver') },
+          { key: 'distance', label: tr('pr.distance_km', 'Distance (km)'), align: 'right' },
+          { key: 'elapsed', label: `${tr('up_elapsed_time', 'Elapsed time')} (min)`, align: 'right' },
+          { key: 'elapsedBasis', label: tr('up_elapsed_basis', 'Time basis') },
+          { key: 'driving', label: `${tr('pr.driving_time', 'Driving time')} (min)`, align: 'right' },
+          { key: 'waiting', label: `${tr('pr.waiting', 'Waiting')} (min)`, align: 'right' },
+          { key: 'loading', label: `${tr('pr.loading', 'Loading')} (min)`, align: 'right' },
+          { key: 'unloading', label: `${tr('pr.unloading', 'Unloading')} (min)`, align: 'right' },
+          { key: 'departure', label: tr('pr.departure', 'Departure') },
+          { key: 'arrival', label: tr('pr.arrival', 'Arrival') },
+          { key: 'toll', label: tr('pr.toll', 'Toll'), align: 'right' },
+          { key: 'fuel', label: tr('pr.fuel', 'Fuel'), align: 'right' },
+          { key: 'driverCost', label: tr('pr.driver_cost', 'Driver cost'), align: 'right' },
+          { key: 'other', label: tr('pr.other_costs', 'Other costs'), align: 'right' },
+          { key: 'totalCost', label: tr('pr.total_cost', 'Total cost'), align: 'right' },
+          { key: 'revenue', label: tr('price', 'Price'), align: 'right' },
+          { key: 'costBasis', label: tr('up_res_cost_basis', 'Cost basis') },
+          { key: 'emptyKm', label: tr('pr.empty_km', 'Empty km'), align: 'right' },
+          { key: 'utilization', label: `${tr('pr.utilization', 'Utilization')} (%)`, align: 'right' },
+          { key: 'avgSpeed', label: `${tr('pr_avg_speed', 'Average speed')} (km/h)`, align: 'right' },
+          { key: 'planVariance', label: `${tr('pr_plan_variance', 'vs. plan')} (min)`, align: 'right' },
+          { key: 'fixedCost', label: tr('pr_fixed_cost', 'Fixed cost/trip'), align: 'right' },
+          { key: 'currency', label: tr('pr.currency', 'Currency') },
+          { key: 'status', label: tr('pr.status', 'Status') },
         ];
         const rows = metrics.map((m) => ({
           trip: m.tripNumber,
@@ -794,7 +797,7 @@ export default function PlanningResultsPanel({
           driver: m.driverName,
           distance: m.distanceKm ?? '',
           elapsed: m.elapsedMin ?? '',
-          elapsedBasis: m.elapsedBasis === 'actual' ? t('up_time_actual', 'actual') : m.elapsedBasis === 'planned' ? t('up_time_planned', 'planned') : '',
+          elapsedBasis: m.elapsedBasis === 'actual' ? tr('up_time_actual', 'actual') : m.elapsedBasis === 'planned' ? tr('up_time_planned', 'planned') : '',
           driving: m.drivingMin ?? '',
           waiting: m.waitingMin ?? '',
           loading: m.loadingMin ?? '',
@@ -814,7 +817,7 @@ export default function PlanningResultsPanel({
           planVariance: m.planVarianceMin ?? '',
           fixedCost: m.fixedCost ?? '',
           currency: m.currency,
-          status: t(`operational_${operationalStatusForDisplay({ status: m.status })}`, m.status || ''),
+          status: tr(`operational_${operationalStatusForDisplay({ status: m.status })}`, m.status || ''),
         }));
         return { fileBase: `planning-results-${dateTag}`, headers, rows };
       }
@@ -822,17 +825,17 @@ export default function PlanningResultsPanel({
       if (target === 'route') {
         const headers: Header[] = [
           { key: 'num', label: '#', align: 'right' },
-          { key: 'type', label: t('pr.type', 'Type') },
-          { key: 'location', label: t('pr.location', 'Location') },
-          { key: 'company', label: t('pr.company', 'Company') },
-          { key: 'timeWindow', label: t('pr.time_window', 'Time window') },
-          { key: 'calculatedEta', label: t('up_eta_calculated', 'Calculated ETA') },
-          { key: 'plannedEta', label: t('up_eta_planned', 'Planned ETA') },
-          { key: 'difference', label: t('up_eta_difference', 'Difference') },
-          { key: 'ata', label: t('pr.ata', 'ATA') },
-          { key: 'service', label: `${t('pr.service_time', 'Service time')} (min)`, align: 'right' },
-          { key: 'distance', label: `${t('pr.distance_from_prev', 'Distance from previous stop')} (km)`, align: 'right' },
-          { key: 'tasks', label: t('pr.tasks', 'Tasks') },
+          { key: 'type', label: tr('pr.type', 'Type') },
+          { key: 'location', label: tr('pr.location', 'Location') },
+          { key: 'company', label: tr('pr.company', 'Company') },
+          { key: 'timeWindow', label: tr('pr.time_window', 'Time window') },
+          { key: 'calculatedEta', label: tr('up_eta_calculated', 'Calculated ETA') },
+          { key: 'plannedEta', label: tr('up_eta_planned', 'Planned ETA') },
+          { key: 'difference', label: tr('up_eta_difference', 'Difference') },
+          { key: 'ata', label: tr('pr.ata', 'ATA') },
+          { key: 'service', label: `${tr('pr.service_time', 'Service time')} (min)`, align: 'right' },
+          { key: 'distance', label: `${tr('pr.distance_from_prev', 'Distance from previous stop')} (km)`, align: 'right' },
+          { key: 'tasks', label: tr('pr.tasks', 'Tasks') },
         ];
         if (!selected) return { fileBase: `planning-route-${dateTag}`, headers, rows: [] };
         const rows = selected.stops.map((stop: any, index: number) => {
@@ -844,9 +847,9 @@ export default function PlanningResultsPanel({
             num: index + 1,
             type:
               type === 'pickup'
-                ? t('pr.pickup', 'Pickup')
+                ? tr('pr.pickup', 'Pickup')
                 : type === 'delivery'
-                ? t('pr.delivery', 'Delivery')
+                ? tr('pr.delivery', 'Delivery')
                 : stop?.type || '',
             location: [stop?.city, stop?.address].filter(Boolean).join(', '),
             company: stop?.companyName || '',
@@ -857,8 +860,8 @@ export default function PlanningResultsPanel({
             plannedEta: fmtDateTime(planned),
             difference: fmtEtaDifference(
               etaStop?.deviationMin,
-              t('up_eta_on_time', 'On time'),
-              t('up_eta_minutes', 'min'),
+              tr('up_eta_on_time', 'On time'),
+              tr('up_eta_minutes', 'min'),
             ),
             ata: fmtDateTime(stop?.ata),
             service: service ?? '',
@@ -871,21 +874,21 @@ export default function PlanningResultsPanel({
 
       if (target === 'costs') {
         const headers: Header[] = [
-          { key: 'category', label: t('pr.cost_category', 'Category') },
-          { key: 'type', label: t('pr.cost_type', 'Cost type') },
-          { key: 'description', label: t('pr.description', 'Description') },
-          { key: 'amount', label: t('pr.amount', 'Amount'), align: 'right' },
-          { key: 'currency', label: t('pr.currency', 'Currency') },
-          { key: 'source', label: t('pr.source', 'Source') },
+          { key: 'category', label: tr('pr.cost_category', 'Category') },
+          { key: 'type', label: tr('pr.cost_type', 'Cost type') },
+          { key: 'description', label: tr('pr.description', 'Description') },
+          { key: 'amount', label: tr('pr.amount', 'Amount'), align: 'right' },
+          { key: 'currency', label: tr('pr.currency', 'Currency') },
+          { key: 'source', label: tr('pr.source', 'Source') },
         ];
         if (selected) {
           const rows: Record<string, any>[] = selected.costs.map((cost: any) => ({
-            category: t(`pr.cat_${costBucket(cost)}`, costBucket(cost)),
+            category: tr(`pr.cat_${costBucket(cost)}`, costBucket(cost)),
             type: cost?.type || '',
             description: cost?.description || '',
             amount: toNum(cost?.amount) ?? '',
             currency: selected.currency,
-            source: t('pr.recorded', 'Recorded'),
+            source: tr('pr.recorded', 'Recorded'),
           }));
           if (selected.estimatedBreakdown) {
             const breakdown = selected.estimatedBreakdown;
@@ -901,7 +904,7 @@ export default function PlanningResultsPanel({
             ];
             for (const [key, fallback, field] of componentRows) {
               rows.push({
-                category: t(key, fallback),
+                category: tr(key, fallback),
                 type: '',
                 description: '',
                 amount:
@@ -909,22 +912,22 @@ export default function PlanningResultsPanel({
                     ? ''
                     : breakdown[field] ?? '',
                 currency: selected.currency,
-                source: t('up_res_cost_engine', 'CostEngine'),
+                source: tr('up_res_cost_engine', 'CostEngine'),
               });
             }
           }
           if (selected.recordedTotal !== null) {
             rows.push({
-              category: t('pr.recorded_costs', 'Recorded costs'),
+              category: tr('pr.recorded_costs', 'Recorded costs'),
               type: '',
               description: '',
               amount: selected.recordedTotal,
               currency: selected.currency,
-              source: t('pr.recorded', 'Recorded'),
+              source: tr('pr.recorded', 'Recorded'),
             });
           }
           rows.push({
-            category: t('pr.total_cost', 'Total cost'),
+            category: tr('pr.total_cost', 'Total cost'),
             type: '',
             description: '',
             amount: selected.totalCost ?? '',
@@ -934,18 +937,18 @@ export default function PlanningResultsPanel({
           return { fileBase: `planning-costs-${dateTag}`, headers, rows };
         }
         const currency = totals.currency || 'MIXED';
-        const componentSource = t('up_res_basis_mixed', 'Mixed (recorded + estimated)');
+        const componentSource = tr('up_res_basis_mixed', 'Mixed (recorded + estimated)');
         const rows = [
-          { category: t('pr.cat_fuel', 'Fuel'), amount: totals.fuel ?? '', source: componentSource },
-          { category: t('pr.cat_toll', 'Toll'), amount: totals.toll ?? '', source: componentSource },
-          { category: t('pr.cat_driver', 'Driver salaries'), amount: totals.driver ?? '', source: componentSource },
-          { category: t('pr.cat_other', 'Other costs'), amount: totals.other ?? '', source: componentSource },
+          { category: tr('pr.cat_fuel', 'Fuel'), amount: totals.fuel ?? '', source: componentSource },
+          { category: tr('pr.cat_toll', 'Toll'), amount: totals.toll ?? '', source: componentSource },
+          { category: tr('pr.cat_driver', 'Driver salaries'), amount: totals.driver ?? '', source: componentSource },
+          { category: tr('pr.cat_other', 'Other costs'), amount: totals.other ?? '', source: componentSource },
           {
-            category: t('pr.total_cost', 'Total cost'),
+            category: tr('pr.total_cost', 'Total cost'),
             amount: totals.totalCost ?? '',
             source: partialAggregate
-              ? t('up_res_aggregate_partial', 'Totals include only trips with a value')
-              : t('pr.total', 'Total'),
+              ? tr('up_res_aggregate_partial', 'Totals include only trips with a value')
+              : tr('pr.total', 'Total'),
           },
         ].map((row) => ({ ...row, currency, type: '', description: '' }));
         return { fileBase: `planning-costs-${dateTag}`, headers, rows };
@@ -953,15 +956,15 @@ export default function PlanningResultsPanel({
 
       if (target === 'driver') {
         const headers: Header[] = [
-          { key: 'driver', label: t('pr.driver', 'Driver') },
-          { key: 'trips', label: t('pr.trips_assigned', 'Assigned trips'), align: 'right' },
-          { key: 'daily', label: `${t('up_res_tacho_daily', "Today's driving (recorded)")} (h)`, align: 'right' },
-          { key: 'weekly', label: `${t('up_res_tacho_weekly', 'Weekly driving (recorded)')} (h)`, align: 'right' },
-          { key: 'remaining', label: `${t('up_res_tacho_remaining', 'Weekly remaining (recorded)')} (h)`, align: 'right' },
-          { key: 'status', label: t('pr.hos_status', 'HOS status') },
-          { key: 'source', label: t('up_res_tacho_source', 'Source / last record') },
-          { key: 'payMode', label: t('pr.pay_mode', 'Pay mode') },
-          { key: 'payRate', label: t('pr.pay_rate', 'Rate'), align: 'right' },
+          { key: 'driver', label: tr('pr.driver', 'Driver') },
+          { key: 'trips', label: tr('pr.trips_assigned', 'Assigned trips'), align: 'right' },
+          { key: 'daily', label: `${tr('up_res_tacho_daily', "Today's driving (recorded)")} (h)`, align: 'right' },
+          { key: 'weekly', label: `${tr('up_res_tacho_weekly', 'Weekly driving (recorded)')} (h)`, align: 'right' },
+          { key: 'remaining', label: `${tr('up_res_tacho_remaining', 'Weekly remaining (recorded)')} (h)`, align: 'right' },
+          { key: 'status', label: tr('pr.hos_status', 'HOS status') },
+          { key: 'source', label: tr('up_res_tacho_source', 'Source / last record') },
+          { key: 'payMode', label: tr('pr.pay_mode', 'Pay mode') },
+          { key: 'payRate', label: tr('pr.pay_rate', 'Rate'), align: 'right' },
         ];
         const rows = driverRows.map((row) => {
           const data = row.driver?.id ? tachoByDriver[row.driver.id] : null;
@@ -980,10 +983,10 @@ export default function PlanningResultsPanel({
             weekly: weekly === null ? '' : Math.round((weekly / 3600) * 10) / 10,
             remaining: remaining === null ? '' : Math.round((remaining / 3600) * 10) / 10,
             status: !available
-              ? t('up_res_tacho_none', 'No tachograph records')
+              ? tr('up_res_tacho_none', 'No tachograph records')
               : over
-              ? t('up_res_tacho_over', 'Limit exceeded in recorded data')
-              : t('up_res_tacho_within', 'No violations in recorded data'),
+              ? tr('up_res_tacho_over', 'Limit exceeded in recorded data')
+              : tr('up_res_tacho_within', 'No violations in recorded data'),
             source: available
               ? `${data?.source || 'tachograph'}${data?.lastRecordAt ? ` · ${fmtDateTime(data.lastRecordAt)}` : ''}`
               : '',
@@ -996,11 +999,11 @@ export default function PlanningResultsPanel({
 
       if (target === 'conflicts') {
         const headers: Header[] = [
-          { key: 'level', label: t('pr.level', 'Level') },
-          { key: 'code', label: t('pr.code', 'Code') },
-          { key: 'message', label: t('pr.message', 'Message') },
-          { key: 'trip', label: t('pr.related_trip', 'Related trip') },
-          { key: 'resource', label: t('pr.related_resource', 'Related resource') },
+          { key: 'level', label: tr('pr.level', 'Level') },
+          { key: 'code', label: tr('pr.code', 'Code') },
+          { key: 'message', label: tr('pr.message', 'Message') },
+          { key: 'trip', label: tr('pr.related_trip', 'Related trip') },
+          { key: 'resource', label: tr('pr.related_resource', 'Related resource') },
         ];
         const rows = conflicts.map((conflict: any) => ({
           level: conflict?.level || '',
@@ -1013,20 +1016,20 @@ export default function PlanningResultsPanel({
       }
 
       const headers: Header[] = [
-        { key: 'trip', label: t('pr.trip', 'Trip') },
-        { key: 'truck', label: t('pr.truck', 'Truck') },
-        { key: 'fuelType', label: t('pr.fuel_type', 'Fuel type') },
-        { key: 'distance', label: t('pr.distance_km', 'Distance (km)'), align: 'right' },
-        { key: 'consumption', label: t('truck_fuel_consumption', 'Consumption'), align: 'right' },
-        { key: 'energy', label: t('truck_estimated_energy', 'Estimated energy'), align: 'right' },
-        { key: 'factor', label: t('truck_co2_factor', 'CO₂ factor'), align: 'right' },
-        { key: 'co2', label: t('pr.estimated_co2', 'Estimated CO₂ (kg)'), align: 'right' },
-        { key: 'status', label: t('pr.status', 'Status') },
+        { key: 'trip', label: tr('pr.trip', 'Trip') },
+        { key: 'truck', label: tr('pr.truck', 'Truck') },
+        { key: 'fuelType', label: tr('pr.fuel_type', 'Fuel type') },
+        { key: 'distance', label: tr('pr.distance_km', 'Distance (km)'), align: 'right' },
+        { key: 'consumption', label: tr('truck_fuel_consumption', 'Consumption'), align: 'right' },
+        { key: 'energy', label: tr('truck_estimated_energy', 'Estimated energy'), align: 'right' },
+        { key: 'factor', label: tr('truck_co2_factor', 'CO₂ factor'), align: 'right' },
+        { key: 'co2', label: tr('pr.estimated_co2', 'Estimated CO₂ (kg)'), align: 'right' },
+        { key: 'status', label: tr('pr.status', 'Status') },
       ];
       const rows = metrics.map((m) => ({
         trip: m.tripNumber,
         truck: m.truckPlate,
-        fuelType: m.fuelType ? fuelTypeLabel(m.fuelType, t) : '',
+        fuelType: m.fuelType ? fuelTypeLabel(m.fuelType, tr) : '',
         distance: m.distanceKm ?? '',
         consumption: m.consumption === null ? '' : `${m.consumption} ${m.consumptionUnit || ''}`.trim(),
         energy: m.energyQuantity === null
@@ -1036,16 +1039,16 @@ export default function PlanningResultsPanel({
         co2: m.co2Kg === null || m.co2Kg === undefined ? '' : fmtNumber(m.co2Kg, 1),
         status:
           m.co2Kg !== null
-            ? t('pr.estimated', 'Estimated')
+            ? tr('pr.estimated', 'Estimated')
             : m.emissionMissing === 'fuel_type'
-            ? t('up_res_fuel_type_missing', 'Fuel type not configured')
+            ? tr('up_res_fuel_type_missing', 'Fuel type not configured')
             : m.emissionMissing === 'unit'
-            ? t('truck_energy_unavailable', 'Estimated energy is unavailable without a configured fuel type, consumption and distance.')
+            ? tr('truck_energy_unavailable', 'Estimated energy is unavailable without a configured fuel type, consumption and distance.')
             : m.emissionMissing === 'consumption'
-            ? t('up_res_consumption_missing', 'Consumption not configured')
+            ? tr('up_res_consumption_missing', 'Consumption not configured')
             : m.emissionMissing === 'distance'
-            ? t('up_res_distance_missing', 'Distance not calculated')
-            : t(emissionUnavailableKey(m.emissionReason), 'CO₂ calculation unavailable — emission factor not configured.'),
+            ? tr('up_res_distance_missing', 'Distance not calculated')
+            : tr(emissionUnavailableKey(m.emissionReason), 'CO₂ calculation unavailable — emission factor not configured.'),
       }));
       return { fileBase: `planning-emissions-${dateTag}`, headers, rows };
     },
@@ -1072,11 +1075,13 @@ export default function PlanningResultsPanel({
   const canExport = currentExport.rows.length > 0;
 
   const exportView = useCallback(
-    async (format: ExportFormat) => {
-      if (!currentExport.rows.length) return;
+    async (format: ExportFormat, pdfLang?: PdfLang) => {
+      const tr: (key: string, fallbackOrOptions?: any) => string = format === 'pdf' && pdfLang ? fixedTranslator(pdfLang) : t;
+      const data = format === 'pdf' && pdfLang ? buildExportFor(view, tr) : currentExport;
+      if (!data.rows.length) return;
       setExporting(format);
-      const { fileBase, headers, rows } = currentExport;
-      const subtitle = reportSubtitle(rows.length);
+      const { fileBase, headers, rows } = data;
+      const subtitle = reportSubtitle(rows.length, tr);
       try {
         if (format === 'xlsx') {
           const { exportExcel } = await import('../../lib/exportExcel');
@@ -1107,7 +1112,7 @@ export default function PlanningResultsPanel({
           const autoTable = autoTableModule.default ?? autoTableModule;
           const doc = new JsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
           const header = await drawPdfHeader(doc, {
-            title: t('pr.title', 'Planning Calculation Results'),
+            title: tr('pr.title', 'Planning Calculation Results'),
             subtitle,
             unit: 'pt',
           });
@@ -1135,7 +1140,7 @@ export default function PlanningResultsPanel({
         setExporting(null);
       }
     },
-    [currentExport, reportSubtitle, t],
+    [buildExportFor, currentExport, reportSubtitle, t, view],
   );
 
   const handleRecalculateCosts = useCallback(async () => {
@@ -2404,20 +2409,21 @@ export default function PlanningResultsPanel({
             )}
             <span className="hidden lg:inline">CSV</span>
           </button>
-          <button
-            type="button"
-            onClick={() => exportView('pdf')}
-            disabled={!canExport || exporting !== null}
-            title={t('pr.export_pdf', 'PDF')}
-            className={exportButtonClass}
-          >
-            {exporting === 'pdf' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span className="hidden lg:inline">PDF</span>
-          </button>
+          <PdfLangPicker onPick={(lang) => exportView('pdf', lang)}>
+            <button
+              type="button"
+              disabled={!canExport || exporting !== null}
+              title={t('pr.export_pdf', 'PDF')}
+              className={exportButtonClass}
+            >
+              {exporting === 'pdf' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden lg:inline">PDF</span>
+            </button>
+          </PdfLangPicker>
 
           <button
             type="button"

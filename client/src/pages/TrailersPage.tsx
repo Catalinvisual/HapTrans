@@ -24,6 +24,7 @@ import PalletIcon from "../components/icons/PalletIcon";
 import WeightKgIcon from "../components/icons/WeightKgIcon";
 import { useSettingsStore } from '../store/settingsStore';
 import { generateTrailerPdf } from '../lib/pdfGenerator';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { matchesSearch } from '../lib/search';
 import CollabHint from '../components/collab/CollabHint';
@@ -340,10 +341,9 @@ export default function TrailersPage() {
       key: "actions", label: t("actions", "Acțiuni"), align: "right", sticky: "right", width: "110px",
       render: (tr) => (
         <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-          <button onClick={async (e) => {
-             e.stopPropagation();
+          <PdfLangPicker onPick={async (lang) => {
              try {
-               const { blob, filename } = await generateTrailerPdf(tr, company, { autoSave: false });
+               const { blob, filename } = await generateTrailerPdf(tr, company, { autoSave: false, lang });
                await archiveAndDownloadPdf({
                  pdfBlob: blob,
                  defaultFilename: filename,
@@ -354,9 +354,9 @@ export default function TrailersPage() {
              } catch (err) {
                toast.error(t('error_pdf', 'Eroare generare PDF'));
              }
-          }} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_trailer_pdf', { plate: tr.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })} aria-label={t('download_trailer_pdf', { plate: tr.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })}>
+          }}><button className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_trailer_pdf', { plate: tr.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })} aria-label={t('download_trailer_pdf', { plate: tr.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })}>
             <FileText className="w-3 h-3" aria-hidden="true" />
-          </button>
+          </button></PdfLangPicker>
           <button onClick={() => openEdit(tr)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t("edit", "Editează")}><Pencil className="w-3 h-3" /></button>
           <button onClick={(e) => { e.stopPropagation(); toggleTrailerActive(tr); }} className={`p-1 rounded-lg hover:bg-surface transition-colors ${tr.status === 'inactive' ? 'text-emerald-600 hover:text-emerald-700' : 'text-text-secondary hover:text-amber-600'}`} title={t(tr.status === 'inactive' ? 'inactive_toggle_reactivate' : 'inactive_toggle_deactivate', tr.status === 'inactive' ? 'Reactivate' : 'Move to inactive')}><Power className="w-3 h-3" /></button>
           <button onClick={() => setDeleteId(tr.id)} className="p-1 text-text-secondary hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors" title={t("delete", "Șterge")}><Trash2 className="w-3 h-3" /></button>
@@ -525,28 +525,29 @@ export default function TrailersPage() {
         footer={
           drawerTrailer ? (
             <div className="flex items-center gap-2 justify-end w-full">
-              <button
-                onClick={async () => {
-                  const company = useSettingsStore.getState().company;
-                  try {
-                    const { blob, filename } = await generateTrailerPdf(drawerTrailer, company, { autoSave: false });
-                    await archiveAndDownloadPdf({
-                      pdfBlob: blob,
-                      defaultFilename: filename,
-                      sourceType: 'trailer',
-                      sourceId: drawerTrailer.id,
-                      sourceReference: drawerTrailer.plateNumber || String(drawerTrailer.id),
-                    });
-                  } catch {
-                    toast.error(t('error_pdf', 'Eroare generare PDF'));
-                  }
-                }}
-                className="btn-secondary flex items-center gap-1.5 text-sm"
-                title={t('download_trailer_pdf', { plate: drawerTrailer.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })}
-                aria-label={t('download_trailer_pdf', { plate: drawerTrailer.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })}
-              >
-                <FileText className="w-4 h-4" aria-hidden="true" />{t('pdf', 'PDF')}
-              </button>
+              <PdfLangPicker onPick={async (lang) => {
+                const company = useSettingsStore.getState().company;
+                try {
+                  const { blob, filename } = await generateTrailerPdf(drawerTrailer, company, { autoSave: false, lang });
+                  await archiveAndDownloadPdf({
+                    pdfBlob: blob,
+                    defaultFilename: filename,
+                    sourceType: 'trailer',
+                    sourceId: drawerTrailer.id,
+                    sourceReference: drawerTrailer.plateNumber || String(drawerTrailer.id),
+                  });
+                } catch {
+                  toast.error(t('error_pdf', 'Eroare generare PDF'));
+                }
+              }}>
+                <button
+                  className="btn-secondary flex items-center gap-1.5 text-sm"
+                  title={t('download_trailer_pdf', { plate: drawerTrailer.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })}
+                  aria-label={t('download_trailer_pdf', { plate: drawerTrailer.plateNumber, defaultValue: 'Download trailer profile PDF: {{plate}}' })}
+                >
+                  <FileText className="w-4 h-4" aria-hidden="true" />{t('pdf', 'PDF')}
+                </button>
+              </PdfLangPicker>
               <button
                 onClick={() => {
                   const tr = drawerTrailer;

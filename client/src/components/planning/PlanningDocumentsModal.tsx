@@ -4,6 +4,9 @@ import toast from 'react-hot-toast';
 import { FileText, Loader2, Printer, X } from 'lucide-react';
 import type { CompanySettings } from '../../store/settingsStore';
 import { generateCmrPdf, generateDaySheetPdf } from '../../lib/planningDocumentsPdf';
+import PdfLangSwitch from '../ui/PdfLangMenu';
+import { getPdfLang } from '../../lib/pdfLang';
+import type { PdfLang } from '../../lib/pdfLang';
 
 /**
  * Bulk documents for the current selection: one CMR per transport order and one
@@ -27,6 +30,7 @@ export default function PlanningDocumentsModal({
   const [includeDaySheet, setIncludeDaySheet] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
+  const [pdfLang, setPdfLang] = useState<PdfLang>(() => getPdfLang());
 
   const orders = useMemo(
     () => (trips || []).flatMap((trip: any) => (trip?.orders || []).filter((order: any) => order?.id)),
@@ -45,14 +49,14 @@ export default function PlanningDocumentsModal({
       for (const trip of trips) {
         if (includeDaySheet) {
           setProgress(`${done + 1}/${total} · ${trip.tripNumber || trip.id}`);
-          await generateDaySheetPdf(trip, company);
+          await generateDaySheetPdf(trip, company, { lang: pdfLang });
           done += 1;
         }
         if (includeCmr) {
           for (const order of trip.orders || []) {
             if (!order?.id) continue;
             setProgress(`${done + 1}/${total} · ${order.orderNumber || order.id}`);
-            await generateCmrPdf(order, company);
+            await generateCmrPdf(order, company, { lang: pdfLang });
             done += 1;
           }
         }
@@ -144,6 +148,7 @@ export default function PlanningDocumentsModal({
 
         <footer className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
           <span className="truncate text-[9px] text-text-muted">{progress || t('doc_print_hint', 'Downloads as PDF; print or attach as needed.')}</span>
+          <PdfLangSwitch value={pdfLang} onChange={setPdfLang} />
           <button
             type="button"
             onClick={generate}

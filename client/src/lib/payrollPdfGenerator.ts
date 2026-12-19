@@ -10,12 +10,14 @@ import {
 
 export const generatePayrollPdf = async (
   payroll: any,
-  t: any
+  t: any,
+  lang?: string
 ): Promise<{ doc: jsPDF; blob: Blob; base64: string; filename: string }> => {
   const doc = new jsPDF({ format: 'a4', unit: 'mm' });
   const co = getCompanySettings();
+  const dateLocale = lang || i18n.language || 'en';
 
-  const monthName = new Intl.DateTimeFormat(i18n.language || 'en', { month: 'long' })
+  const monthName = new Intl.DateTimeFormat(dateLocale, { month: 'long' })
     .format(new Date(Number(payroll.year) || new Date().getFullYear(), Number(payroll.month) - 1 || 0, 1));
   const driverName = payroll.user?.name || t('employee') || 'Employee';
   const driverEmail = payroll.user?.email || '';
@@ -135,7 +137,7 @@ export const generatePayrollPdf = async (
   return { doc, blob, base64, filename };
 };
 
-export const generatePayrollPdfBase64 = async (payroll: any, t: any): Promise<string> => {
-  const res = await generatePayrollPdf(payroll, t);
+export const generatePayrollPdfBase64 = async (payroll: any, t: any, lang?: string): Promise<string> => {
+  const res = await generatePayrollPdf(payroll, t, lang);
   return res.base64;
 };

@@ -38,6 +38,7 @@ import WeightKgIcon from '../components/icons/WeightKgIcon';
 import { useConfirm } from '../components/SaveConfirmProvider';
 import PlanningResultsPanel from '../components/planning/PlanningResultsPanel';
 import { generateTripPdf } from '../lib/pdfGenerator';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { planningApi } from '../lib/planningApi';
 import OrderWizard from '../components/orders/OrderWizard';
@@ -1773,11 +1774,10 @@ function TripDetailDrawer({
                 <Sparkles className="w-3.5 h-3.5" /><span className="hidden sm:inline">{t('pln_planner', 'Route Planner')}</span>
               </button>
             )}
-            <button
-              onClick={async () => {
+            <PdfLangPicker onPick={async (lang) => {
                 const company = useSettingsStore.getState().company;
                 try {
-                  const { blob, filename } = await generateTripPdf(trip, company, { autoSave: false });
+                  const { blob, filename } = await generateTripPdf(trip, company, { autoSave: false, lang });
                   await archiveAndDownloadPdf({
                     pdfBlob: blob,
                     defaultFilename: filename,
@@ -1788,12 +1788,14 @@ function TripDetailDrawer({
                 } catch {
                   toast.error(t('error_pdf', 'Failed to generate PDF'));
                 }
-              }}
-              className="btn-secondary text-xs py-1.5 px-2.5 flex items-center gap-1"
-              title={t('download_trip_pdf', { reference: trip.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
-            >
-              <FileText className="w-3.5 h-3.5" /><span className="hidden sm:inline">{t('pdf', 'PDF')}</span>
-            </button>
+              }}>
+              <button
+                className="btn-secondary text-xs py-1.5 px-2.5 flex items-center gap-1"
+                title={t('download_trip_pdf', { reference: trip.tripNumber || 'Trip', defaultValue: 'Download trip sheet PDF: {{reference}}' })}
+              >
+                <FileText className="w-3.5 h-3.5" /><span className="hidden sm:inline">{t('pdf', 'PDF')}</span>
+              </button>
+            </PdfLangPicker>
             <button onClick={() => setIsExpanded(p => !p)} className="p-1.5 hover:bg-surface rounded-xl text-text-secondary hover:text-text-primary transition-colors" title={isExpanded ? t('collapse', 'Collapse') : t('expand', 'Expand')}>
               {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>

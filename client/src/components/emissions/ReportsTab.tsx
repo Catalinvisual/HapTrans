@@ -5,6 +5,7 @@ import { Archive, CheckCircle2, Download, FileSpreadsheet, FileText, Lock, Play 
 import emissionsApi from '../../lib/emissionsApi';
 import type { EmissionFiltersState, EmissionReportRecord } from '../../lib/emissionsApi';
 import { generateEmissionReportPdf } from '../../lib/emissionsPdf';
+import { PdfLangPicker } from '../ui/PdfLangMenu';
 import { useAuthStore } from '../../store/authStore';
 import CustomSelect from '../CustomSelect';
 import { EmissionBadge, Field, Panel, SectionHeading, StateBlock, TextInput, formatEmission, formatNumber } from './EmissionBits';
@@ -84,10 +85,10 @@ export default function ReportsTab({
     URL.revokeObjectURL(url);
   };
 
-  const download = async (report: EmissionReportRecord, format: 'csv' | 'xlsx' | 'pdf') => {
+  const download = async (report: EmissionReportRecord, format: 'csv' | 'xlsx' | 'pdf', lang?: string) => {
     try {
       if (format === 'pdf') {
-        const doc = await generateEmissionReportPdf(report, (user as any)?.company?.name || '');
+        const doc = await generateEmissionReportPdf(report, (user as any)?.company?.name || '', { lang });
         doc.save(`${report.reportNumber}.pdf`);
         return;
       }
@@ -170,9 +171,11 @@ export default function ReportsTab({
           icon={FileText}
           actions={
             <div className="flex items-center gap-1.5">
-              <button className="btn-secondary py-1.5 px-2.5 text-xs inline-flex items-center gap-1" onClick={() => download(viewing, 'pdf')}>
-                <FileText className="w-3.5 h-3.5" />PDF
-              </button>
+              <PdfLangPicker onPick={(lang) => download(viewing, 'pdf', lang)}>
+                <button className="btn-secondary py-1.5 px-2.5 text-xs inline-flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5" />PDF
+                </button>
+              </PdfLangPicker>
               <button className="btn-secondary py-1.5 px-2.5 text-xs inline-flex items-center gap-1" onClick={() => download(viewing, 'csv')}>
                 <Download className="w-3.5 h-3.5" />CSV
               </button>

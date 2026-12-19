@@ -36,6 +36,7 @@ import PalletIcon from '../components/icons/PalletIcon';
 import WeightKgIcon from '../components/icons/WeightKgIcon';
 import { useSettingsStore } from '../store/settingsStore';
 import { generateTruckPdf } from '../lib/pdfGenerator';
+import { PdfLangPicker } from '../components/ui/PdfLangMenu';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
 import { matchesSearch } from '../lib/search';
 import { operationalStatusForDisplay, operationalStatusKey } from '../lib/operationalI18n';
@@ -762,10 +763,9 @@ export default function TrucksPage() {
       key: 'actions', label: t('actions', 'Actions'), align: 'right', sticky: 'right', width: '150px',
       render: tr => (
         <div className="flex items-center justify-end gap-0.5" onClick={e => e.stopPropagation()}>
-          <button onClick={async (e) => {
-             e.stopPropagation();
+          <PdfLangPicker onPick={async (lang) => {
              try {
-               const { blob, filename } = await generateTruckPdf(tr, company, { autoSave: false });
+               const { blob, filename } = await generateTruckPdf(tr, company, { autoSave: false, lang });
                await archiveAndDownloadPdf({
                  pdfBlob: blob,
                  defaultFilename: filename,
@@ -776,9 +776,9 @@ export default function TrucksPage() {
              } catch (err) {
                toast.error(t('error_pdf', 'Failed to generate PDF'));
              }
-          }} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_truck_pdf', { plate: tr.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })} aria-label={t('download_truck_pdf', { plate: tr.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })}>
+          }}><button className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_truck_pdf', { plate: tr.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })} aria-label={t('download_truck_pdf', { plate: tr.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })}>
             <FileText className="w-3 h-3" aria-hidden="true" />
-          </button>
+          </button></PdfLangPicker>
           <button onClick={() => setDrawerTruckId(tr.id)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('details', 'Details')}><Eye className="w-3 h-3" /></button>
           <button onClick={() => openEdit(tr)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('edit', 'Edit')}><Pencil className="w-3 h-3" /></button>
           <button onClick={(e) => { e.stopPropagation(); toggleTruckActive(tr); }} className={`p-1 rounded-lg hover:bg-surface transition-colors ${tr.status === 'inactive' ? 'text-emerald-600 hover:text-emerald-700' : 'text-text-secondary hover:text-amber-600'}`} title={t(tr.status === 'inactive' ? 'inactive_toggle_reactivate' : 'inactive_toggle_deactivate', tr.status === 'inactive' ? 'Reactivate' : 'Move to inactive')}><Power className="w-3 h-3" /></button>
@@ -1229,28 +1229,29 @@ export default function TrucksPage() {
         footer={
           drawerTruck ? (
             <div className="flex items-center gap-2 justify-end w-full">
-              <button
-                onClick={async () => {
-                  const company = useSettingsStore.getState().company;
-                  try {
-                    const { blob, filename } = await generateTruckPdf(drawerTruck, company, { autoSave: false });
-                    await archiveAndDownloadPdf({
-                      pdfBlob: blob,
-                      defaultFilename: filename,
-                      sourceType: 'truck',
-                      sourceId: drawerTruck.id,
-                      sourceReference: drawerTruck.plateNumber || String(drawerTruck.id),
-                    });
-                  } catch {
-                    toast.error(t('error_pdf', 'Failed to generate PDF'));
-                  }
-                }}
-                className="btn-secondary flex items-center gap-1.5 text-sm"
-                title={t('download_truck_pdf', { plate: drawerTruck.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })}
-                aria-label={t('download_truck_pdf', { plate: drawerTruck.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })}
-              >
-                <FileText className="w-4 h-4" aria-hidden="true" />{t('pdf', 'PDF')}
-              </button>
+              <PdfLangPicker onPick={async (lang) => {
+                const company = useSettingsStore.getState().company;
+                try {
+                  const { blob, filename } = await generateTruckPdf(drawerTruck, company, { autoSave: false, lang });
+                  await archiveAndDownloadPdf({
+                    pdfBlob: blob,
+                    defaultFilename: filename,
+                    sourceType: 'truck',
+                    sourceId: drawerTruck.id,
+                    sourceReference: drawerTruck.plateNumber || String(drawerTruck.id),
+                  });
+                } catch {
+                  toast.error(t('error_pdf', 'Failed to generate PDF'));
+                }
+              }}>
+                <button
+                  className="btn-secondary flex items-center gap-1.5 text-sm"
+                  title={t('download_truck_pdf', { plate: drawerTruck.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })}
+                  aria-label={t('download_truck_pdf', { plate: drawerTruck.plateNumber, defaultValue: 'Download truck profile PDF: {{plate}}' })}
+                >
+                  <FileText className="w-4 h-4" aria-hidden="true" />{t('pdf', 'PDF')}
+                </button>
+              </PdfLangPicker>
               <button
                 onClick={() => {
                   const tr = drawerTruck;

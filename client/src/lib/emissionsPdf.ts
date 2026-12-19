@@ -2,19 +2,22 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   drawPdfHeader, finishPdf, pdfDate, pdfSafe, pdfSectionTitle,
-  PDF_HEAD_STYLES, PDF_TABLE_STYLES,
+  PDF_HEAD_STYLES, PDF_TABLE_STYLES, PDF_ALT_ROW_STYLES, PDF_INK,
 } from './pdfTheme';
+import { getPdfLang, normalizePdfLang, pdfTranslator } from './pdfLang';
 
 /**
  * Renders a stored report snapshot to PDF. The PDF is generated from the
  * frozen snapshot, not from live queries, so a finalized report always prints
  * the figures that were finalized.
  */
-export async function generateEmissionReportPdf(report: any, companyName?: string) {
+export async function generateEmissionReportPdf(report: any, companyName?: string, options?: { lang?: string }) {
+  const lang = normalizePdfLang(options?.lang) || getPdfLang();
+  const t = pdfTranslator(lang);
   const snapshot = report.snapshot || {};
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
-  const title = report.title || snapshot.reportTitle || 'CO2 report';
+  const title = report.title || snapshot.reportTitle || t('co2_report_title');
   const period = `${pdfDate(report.periodStart)} - ${pdfDate(report.periodEnd)}`;
   const header = await drawPdfHeader(doc, {
     title,
@@ -25,52 +28,51 @@ export async function generateEmissionReportPdf(report: any, companyName?: strin
   let y = header.startY;
 
   const rawMethodology = String(report.methodology || snapshot.methodology || '').trim();
-  // Engine codes like en_iso_14083_wtw read better as EN ISO 14083 WTW.
   const methodology = rawMethodology
     ? rawMethodology.replace(/_/g, ' ').replace(/\b(en|iso|wtw|ttw)\b/gi, (token) => token.toUpperCase())
     : '—';
   const metaRows: Array<[string, string]> = [
-    ['Report ID', String(report.reportNumber || '—')],
-    ['Period', period],
-    ['Methodology', methodology],
-    ['Engine version', String(report.engineVersion || '—')],
-    ['Unit', String(snapshot.unit || 'kg CO2e')],
+    [t('e_report_id'), String(report.reportNumber || '—')],
+    [t('e_period'), period],
+    [t('e_methodology'), methodology],
+    [t('e_engine_version'), String(report.engineVersion || '—')],
+    [t('e_unit'), String(snapshot.unit || 'kg CO2e')],
   ];
   autoTable(doc, {
     startY: y,
-    body: metaRows,
+    body: metaRows.map(([label, value]) => [pdfSafe(label), pdfSafe(value)]),
     theme: 'plain',
-    styles: { fontSize: 8, cellPadding: { top: 1.1, bottom: 1.1, left: 0, right: 2 }, textColor: [70, 80, 95] },
-    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 32, textColor: [15, 23, 42] } },
+    styles: { fontSize: 8.5, cellPadding: { top: 1.2, bottom: 1.2, left: 0, right: 2 }, textColor: [70, 80, 95], overflow: 'linebreak' },
+    columnStyles: { 0: { fontStyle: 'bold', cellWidth: 42, textColor: PDF_INK } },
     margin: { left: 14, right: 14 },
   });
   y = (doc as any).lastAutoTable.finalY + 8;
 
-  pdfSectionTitle(doc, 'Key figures', 14, y);
-  y += 4;
+  pdfSectionTitle(doc, t('e_key_figures'), 14, y);
+  y += 5;
 
   const kpis = snapshot.kpis || {};
   const summaryRows = [
-    ['Total WTW', fmt(kpis.wtwKg), 'kg CO2e'],
-    ['Tank-to-wheel (TTW)', fmt(kpis.ttwKg), 'kg CO2e'],
-    ['Well-to-tank (WTT)', fmt(kpis.wttKg), 'kg CO2e'],
-    ['Distance', fmt(kpis.distanceKm), 'km'],
-    ['Empty running', fmt(kpis.emptyKm), 'km'],
-    ['Energy', fmt(kpis.energyQuantity), 'L / kWh'],
-    ['Trips', fmt(kpis.trips), ''],
-    ['Missing data', kpis.missingDataPercent == null ? '—' : `${kpis.missingDataPercent}%`, 'of trips'],
-    ['Estimated trips', fmt(kpis.estimatedTrips), ''],
-    ['Verified trips', fmt(kpis.verifiedTrips), ''],
+    [t('e_total_wtw'), fmt(kpis.wtwKg), 'kg CO2e'],
+    [t('e_ttw'), fmt(kpis.ttwKg), 'kg CO2e'],
+    [t('e_wtt'), fmt(kpis.wttKg), 'kg CO2e'],
+    [t('e_distance'), fmt(kpis.distanceKm), 'km'],
+    [t('e_empty_running'), fmt(kpis.emptyKm), 'km'],
+    [t('e_energy'), fmt(kpis.energyQuantity), 'L / kWh'],
+    [t('e_trips'), fmt(kpis.trips), ''],
+    [t('e_missing_data'), kpis.missingDataPercent == null ? '—' : `${kpis.missingDataPercent}%`, t('e_of_trips')],
+    [t('e_estimated_trips'), fmt(kpis.estimatedTrips), ''],
+    [t('e_verified_trips'), fmt(kpis.verifiedTrips), ''],
   ];
   autoTable(doc, {
     startY: y,
-    head: [['Metric', 'Value', 'Unit']],
-    body: summaryRows,
+    head: [[t('e_metric'), t('f_value'), t('e_unit')]],
+    body: summaryRows.map((row) => row.map((cell) => pdfSafe(cell))),
     theme: 'grid',
-    styles: PDF_TABLE_STYLES,
-    headStyles: { ...PDF_HEAD_STYLES, fontSize: 8 },
-    alternateRowStyles: { fillColor: [250, 250, 251] },
-    columnStyles: { 1: { fontStyle: 'bold' }, 2: { cellWidth: 28 } },
+    styles: { ...PDF_TABLE_STYLES, fontSize: 8.5, overflow: 'linebreak' },
+    headStyles: { ...PDF_HEAD_STYLES, fontSize: 8.5 },
+    alternateRowStyles: PDF_ALT_ROW_STYLES,
+    columnStyles: { 1: { fontStyle: 'bold' }, 2: { cellWidth: 30 } },
     margin: { left: 14, right: 14 },
   });
   y = (doc as any).lastAutoTable.finalY + 9;
@@ -89,9 +91,10 @@ export async function generateEmissionReportPdf(report: any, companyName?: strin
           if (c.type === 'number' && typeof value === 'number') return formatNumber(value);
           return pdfSafe(value);
         })),
-      theme: 'striped',
-      styles: { ...PDF_TABLE_STYLES, fontSize: 7.2, cellPadding: 1.6 },
+      theme: 'grid',
+      styles: { ...PDF_TABLE_STYLES, fontSize: 7.2, cellPadding: 1.6, overflow: 'linebreak' },
       headStyles: { ...PDF_HEAD_STYLES, fontSize: 7.2 },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
       margin: { left: 14, right: 14 },
     });
     y = (doc as any).lastAutoTable.finalY + 9;
@@ -99,16 +102,17 @@ export async function generateEmissionReportPdf(report: any, companyName?: strin
 
   if (snapshot.factorSources?.length) {
     if (y > 235) { doc.addPage(); y = 24; }
-    pdfSectionTitle(doc, 'Emission factors and sources', 14, y);
+    pdfSectionTitle(doc, t('e_factors'), 14, y);
     autoTable(doc, {
       startY: y + 4,
-      head: [['Factor', 'Fuel', 'Unit', 'TTW', 'WTT', 'Dataset', 'Source']],
+      head: [[t('e_factor'), t('e_fuel'), t('e_unit'), 'TTW', 'WTT', t('e_dataset'), t('e_source')]],
       body: snapshot.factorSources.map((f: any) => [
         pdfSafe(f.code), pdfSafe(f.fuelType), pdfSafe(f.unit), fmt(f.ttw), fmt(f.wtt), pdfSafe(f.dataset), pdfSafe(f.source),
       ]),
       theme: 'grid',
-      styles: { ...PDF_TABLE_STYLES, fontSize: 6.8, cellPadding: 1.4 },
+      styles: { ...PDF_TABLE_STYLES, fontSize: 6.8, cellPadding: 1.4, overflow: 'linebreak' },
       headStyles: { ...PDF_HEAD_STYLES, fontSize: 6.8 },
+      alternateRowStyles: PDF_ALT_ROW_STYLES,
       margin: { left: 14, right: 14 },
     });
     y = (doc as any).lastAutoTable.finalY + 9;
@@ -116,7 +120,7 @@ export async function generateEmissionReportPdf(report: any, companyName?: strin
 
   if (snapshot.methodology) {
     if (y > 235) { doc.addPage(); y = 24; }
-    pdfSectionTitle(doc, 'Methodology and data quality', 14, y);
+    pdfSectionTitle(doc, t('e_methodology_quality'), 14, y);
     y += 4.5;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
