@@ -36,6 +36,7 @@ export class DriversService {
       email: dto.email,
       password: hashed,
       role: 'driver' as any,
+      isActive: dto.isActive !== false,
       grossSalary: dto.grossSalary ? Number(dto.grossSalary) : null as any,
       dailyRate: dto.dailyRate ? Number(dto.dailyRate) : null as any
     });
@@ -48,7 +49,8 @@ export class DriversService {
       licenseExpiry: dto.licenseExpiry ? new Date(dto.licenseExpiry) : null as any,
       medicalExpiry: dto.medicalExpiry ? new Date(dto.medicalExpiry) : null as any,
       tachoCardExpiry: dto.tachoCardExpiry ? new Date(dto.tachoCardExpiry) : null as any,
-      status: dto.status || 'available'
+      status: dto.status || 'available',
+      isActive: dto.isActive !== false
     } as any);
     const savedDriver = await this.repo.save(driver);
 
@@ -91,6 +93,8 @@ export class DriversService {
       }
       if (dto.grossSalary !== undefined) driver.user.grossSalary = dto.grossSalary ? Number(dto.grossSalary) : null as any;
       if (dto.dailyRate !== undefined) driver.user.dailyRate = dto.dailyRate ? Number(dto.dailyRate) : null as any;
+      // A driver moved to inactive also loses access to the driver app.
+      if (dto.isActive !== undefined) driver.user.isActive = !!dto.isActive;
       await this.usersRepo.save(driver.user);
     }
 
@@ -102,6 +106,7 @@ export class DriversService {
     if (dto.medicalExpiry !== undefined) driver.medicalExpiry = dto.medicalExpiry ? new Date(dto.medicalExpiry) : null as any;
     if (dto.tachoCardExpiry !== undefined) driver.tachoCardExpiry = dto.tachoCardExpiry ? new Date(dto.tachoCardExpiry) : null as any;
     if (dto.status !== undefined) driver.status = dto.status;
+    if (dto.isActive !== undefined) driver.isActive = !!dto.isActive;
 
     const savedDriver = await this.repo.save(driver);
 

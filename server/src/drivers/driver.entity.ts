@@ -69,6 +69,9 @@ export class Driver {
   @Column({ type: 'enum', enum: DriverStatus, default: DriverStatus.AVAILABLE })
   status: DriverStatus;
 
+  @Column({ type: 'boolean', default: true })
+  isActive: boolean;
+
 
 
   @Column({ nullable: true, type: 'decimal', precision: 10, scale: 6 })

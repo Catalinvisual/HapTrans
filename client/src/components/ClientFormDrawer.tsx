@@ -23,6 +23,7 @@ export const EMPTY_CLIENT_FORM = {
   creditLimit: 0,
   currency: 'EUR',
   invoiceLanguage: 'en',
+  isActive: true,
 };
 
 interface ClientFormDrawerProps {
@@ -153,9 +154,21 @@ export default function ClientFormDrawer({
           <label className="label font-semibold">{t('defaultCurrency', 'Default currency')}</label>
           <CustomSelect value={form.currency || 'EUR'} onChange={val => setForm({ ...form, currency: val })} options={currencySelectOptions()} />
         </div>
-        <div className="md:col-span-2">
+        <div>
           <label className="label font-semibold">{t('preferredInvoiceLanguage', 'Preferred invoice language')}</label>
           <CustomSelect value={form.invoiceLanguage || 'en'} onChange={val => setForm({ ...form, invoiceLanguage: val })} options={[{ value: 'en', label: 'English' }, { value: 'nl', label: 'Dutch' }, { value: 'ro', label: 'Romanian' }, { value: 'de', label: 'German' }, { value: 'fr', label: 'French' }]} />
+        </div>
+        <div>
+          <label className="label font-semibold">{t('status', 'Status')}</label>
+          <CustomSelect
+            value={form.isActive === false ? 'inactive' : 'active'}
+            onChange={val => setForm({ ...form, isActive: val === 'active' })}
+            options={[
+              { value: 'active', label: t('inactive_status_active', 'Active') },
+              { value: 'inactive', label: t('inactive_status_inactive', 'Inactive') },
+            ]}
+          />
+          <p className="text-[10px] text-text-secondary mt-1">{t('inactive_form_hint', 'An inactive record stays saved and can be reactivated at any time.')}</p>
         </div>
       </form>
     </DetailDrawer>

@@ -1,7 +1,7 @@
 import { useSaveConfirm } from "../components/SaveConfirmProvider";
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Plus, Pencil, Trash2, Search, Truck as TrailerIcon, Container, Snowflake, Box, Package, Boxes, CheckCircle2, Wrench } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, Truck as TrailerIcon, Container, Snowflake, Box, Package, Boxes, CheckCircle2, Wrench, Power, PowerOff } from "lucide-react";
 import api from "../lib/api";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { focusFirstField } from "../lib/focusFirstField";
@@ -31,6 +31,7 @@ import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import { FileText, Calendar, Clock } from 'lucide-react';
 import ActivityTimeline from '../components/ActivityTimeline';
 import DateField from '../components/dashboard/DateField';
+import InactiveSection from '../components/ui/InactiveSection';
 
 /** Ownership / variable cost inputs consumed by the central cost engine. */
 const TRAILER_COST_FIELDS = [
@@ -172,19 +173,28 @@ export default function TrailersPage() {
     }
   };
 
-  const filtered = useMemo(() => {
+  const baseFiltered = useMemo(() => {
     let list = [...trailers];
     if (search) {
       list = list.filter((x) => matchesSearch(search, x.plateNumber, x.brand));
     }
-    if (filters.status !== "all") list = list.filter((x) => x.status === filters.status);
     if (filters.type !== "all") list = list.filter((x) => x.type === filters.type);
+    if (filters.status !== "all") list = list.filter((x) => x.status === filters.status);
     return list;
   }, [trailers, search, filters]);
+  const filtered = useMemo(() => baseFiltered.filter((x) => x.status !== "inactive"), [baseFiltered]);
+  const inactiveList = useMemo(
+    () => trailers
+      .filter((x) => x.status === "inactive")
+      .filter((x) => !search || matchesSearch(search, x.plateNumber, x.brand))
+      .filter((x) => filters.type === "all" || x.type === filters.type),
+    [trailers, search, filters],
+  );
 
   const total = trailers.length;
   const active = trailers.filter((x) => x.status === "active").length;
   const maintenance = trailers.filter((x) => x.status === "maintenance").length;
+  const inactiveCount = trailers.filter((x) => x.status === "inactive").length;
   const totalPallets = trailers.reduce((s, x) => s + Number(x.payloadCapacityPallets || 0), 0);
   const totalCbm = trailers.reduce((s, x) => s + Number(x.maxVolumeCbm || 0), 0);
 
@@ -348,11 +358,23 @@ export default function TrailersPage() {
             <FileText className="w-3 h-3" aria-hidden="true" />
           </button>
           <button onClick={() => openEdit(tr)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t("edit", "Editează")}><Pencil className="w-3 h-3" /></button>
+          <button onClick={(e) => { e.stopPropagation(); toggleTrailerActive(tr); }} className={`p-1 rounded-lg hover:bg-surface transition-colors ${tr.status === 'inactive' ? 'text-emerald-600 hover:text-emerald-700' : 'text-text-secondary hover:text-amber-600'}`} title={t(tr.status === 'inactive' ? 'inactive_toggle_reactivate' : 'inactive_toggle_deactivate', tr.status === 'inactive' ? 'Reactivate' : 'Move to inactive')}><Power className="w-3 h-3" /></button>
           <button onClick={() => setDeleteId(tr.id)} className="p-1 text-text-secondary hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors" title={t("delete", "Șterge")}><Trash2 className="w-3 h-3" /></button>
         </div>
       ),
     },
   ];
+
+  const toggleTrailerActive = async (tr: any) => {
+    const next = tr.status === 'inactive' ? 'active' : 'inactive';
+    try {
+      await api.patch('/trailers/' + tr.id, { status: next });
+      toast.success(t(next === 'active' ? 'inactive_reactivated_toast' : 'inactive_deactivated_toast', next === 'active' ? 'Reactivated' : 'Moved to inactive'));
+      load();
+    } catch {
+      toast.error(t('error', 'Eroare'));
+    }
+  };
 
   const bulkSetStatus = async (status: string) => {
     for (const id of selected) {
@@ -427,6 +449,7 @@ export default function TrailersPage() {
           { key: "total", label: t("total", "Total"), value: total, icon: TrailerIcon },
           { key: "active", label: t("active", "Activ"), value: active, icon: CheckCircle2, color: "text-green-500" },
           { key: "maintenance", label: t("maintenance", "Mentenanță"), value: maintenance, icon: Wrench, color: "text-amber-500" },
+          { key: "inactive", label: t("inactive_section_title", "Inactiv"), value: inactiveCount, icon: PowerOff, color: "text-slate-500" },
           { key: "pallets", label: t("maxPallets", "Capacitate plt"), value: totalPallets, icon: Boxes, color: "text-blue-500" },
           { key: "cbm", label: t("maxVolumeCbm", "Volum m³"), value: totalCbm, icon: Box, color: "text-purple-500" },
         ]}
@@ -439,7 +462,7 @@ export default function TrailersPage() {
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-secondary" />
               <input className="input pl-8 pr-3 py-1.5 text-xs w-full" placeholder={t("search", "Caută...")} value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
-            <div className="w-[130px] shrink-0"><CustomSelect size="sm" title={t("status", "Status")} value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} options={[{ value: "all", label: t("status", "Status") }, ...TRAILER_STATUSES.map((o) => ({ ...o, label: t(o.label as string) as string }))]} /></div>
+            <div className="w-[130px] shrink-0"><CustomSelect size="sm" title={t("status", "Status")} value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} options={[{ value: "all", label: t("status", "Status") }, ...TRAILER_STATUSES.filter((o) => o.value !== "inactive").map((o) => ({ ...o, label: t(o.label as string) as string }))]} /></div>
             <div className="w-[140px] shrink-0"><CustomSelect size="sm" title={t("type", "Tip")} value={filters.type} onChange={(v) => setFilters((f) => ({ ...f, type: v }))} options={[{ value: "all", label: t("type", "Tip") }, ...TRAILER_TYPES.map((o) => ({ value: o.value, label: t(o.label) || o.default }))]} /></div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -473,6 +496,17 @@ export default function TrailersPage() {
       {filtered.length > itemsPerPage && (
         <Pagination totalItems={filtered.length} currentPage={currentPage} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
       )}
+
+      <InactiveSection count={inactiveList.length}>
+        <DataTable
+          columns={columns}
+          data={inactiveList}
+          rowKey={(r) => r.id}
+          onRowClick={(r) => setDrawerId(r.id)}
+          dense
+          minWidth="980px"
+        />
+      </InactiveSection>
 
       <BulkBar count={selected.size} onClear={() => setSelected(new Set())} actions={[
         { label: t("setActive", "Activează"), icon: CheckCircle2, onClick: () => bulkSetStatus("active") },

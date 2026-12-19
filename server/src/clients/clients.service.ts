@@ -19,7 +19,7 @@ export class ClientsService {
   findOne(id: string) { return this.repo.findOne({ where: { id }, relations: ['rates', 'locations'] }); }
   findByEmail(email: string) { return this.repo.findOne({ where: { contactEmail: email } }); }
   async create(dto: Partial<Client>, user: any) { 
-    const saved = await this.repo.save(this.repo.create(dto)); 
+    const saved = await this.repo.save(this.repo.create({ ...dto, isActive: dto.isActive !== false })); 
     if (user) {
       await this.actionLogs.logAction('Client', saved.id, 'CREATED', user, {});
     }

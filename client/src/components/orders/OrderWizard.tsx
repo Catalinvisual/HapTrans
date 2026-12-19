@@ -263,7 +263,7 @@ function fetchClientsCached(): Promise<any[]> {
   if (!clientsRequest) {
     clientsRequest = api.get('/clients')
       .then((res) => {
-        clientsCache = Array.isArray(res.data) ? res.data : [];
+        clientsCache = (Array.isArray(res.data) ? res.data : []).filter((c: any) => c.isActive !== false);
         return clientsCache;
       })
       .catch((error) => {
@@ -690,10 +690,10 @@ export default function OrderWizard({
   useEffect(() => {
     if (!isOpen) return;
     api.get('/trucks')
-      .then(r => setTrucks(Array.isArray(r.data) ? r.data : (r.data?.trucks || [])))
+      .then(r => setTrucks((Array.isArray(r.data) ? r.data : (r.data?.trucks || [])).filter((tr: any) => tr.status !== 'inactive')))
       .catch(() => {});
     api.get('/drivers')
-      .then(r => setDrivers(Array.isArray(r.data) ? r.data : (r.data?.drivers || [])))
+      .then(r => setDrivers((Array.isArray(r.data) ? r.data : (r.data?.drivers || [])).filter((d: any) => d.isActive !== false)))
       .catch(() => {});
     // The internal margin is not part of the public tariff any more: it is
     // read from the dated rules (authenticated endpoint) instead.

@@ -237,6 +237,12 @@ export default function ClientDetails({
               <div className="text-xs text-text-secondary">{t('preferredInvoiceLanguage', 'Limbă facturare preferată')}</div>
               <div className="font-semibold text-text-primary uppercase">{clientData.invoiceLanguage || 'en'}</div>
             </div>
+            <div>
+              <div className="text-xs text-text-secondary">{t('status', 'Status')}</div>
+              <div className={`font-semibold ${clientData.isActive === false ? 'text-red-600' : 'text-emerald-600'}`}>
+                {clientData.isActive === false ? t('inactive_status_inactive', 'Inactive') : t('inactive_status_active', 'Active')}
+              </div>
+            </div>
 
             <div className="mt-4 pt-4 border-t border-border/60 grid grid-cols-2 gap-3 text-xs text-text-secondary col-span-1 sm:col-span-2">
               <div className="flex items-start gap-2 bg-surface/30 p-2.5 rounded-xl border border-border/40">
@@ -333,6 +339,17 @@ export default function ClientDetails({
             <div>
               <label className="label">{t('preferredInvoiceLanguage')}</label>
               <CustomSelect value={generalForm.invoiceLanguage || 'en'} onChange={val => setGeneralForm({ ...generalForm, invoiceLanguage: val })} options={[{ value: 'en', label: 'English' }, { value: 'nl', label: 'Dutch' }, { value: 'ro', label: 'Romanian' }, { value: 'de', label: 'German' }, { value: 'fr', label: 'French' }]} />
+            </div>
+            <div>
+              <label className="label">{t('status', 'Status')}</label>
+              <CustomSelect
+                value={generalForm.isActive === false ? 'inactive' : 'active'}
+                onChange={val => setGeneralForm({ ...generalForm, isActive: val === 'active' })}
+                options={[
+                  { value: 'active', label: t('inactive_status_active', 'Active') },
+                  { value: 'inactive', label: t('inactive_status_inactive', 'Inactive') },
+                ]}
+              />
             </div>
           </div>
         </form>

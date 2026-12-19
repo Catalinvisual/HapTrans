@@ -2,7 +2,7 @@ import { useSaveConfirm } from "../components/SaveConfirmProvider";
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Search, User, Phone, FileText, Calendar, Key, Mail, Truck as TruckIcon, Coins, AlertCircle, BadgeCheck, CalendarDays, Save, Clock, Eye, Activity } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, User, Phone, FileText, Calendar, Key, Mail, Truck as TruckIcon, Coins, AlertCircle, BadgeCheck, CalendarDays, Save, Clock, Eye, Activity, Power, PowerOff } from 'lucide-react';
 import DateField from '../components/dashboard/DateField';
 import api from '../lib/api';
 import CollabHint from '../components/collab/CollabHint';
@@ -32,6 +32,8 @@ import ExportModal from '../components/ExportModal';
 import ExcelIcon from '../components/icons/ExcelIcon';
 import { formatDateExcel } from '../lib/exportExcel';
 import { humanName } from '../lib/driverName';
+import InactiveSection from '../components/ui/InactiveSection';
+import StatusBadge from '../components/ui/StatusBadge';
 
 const STATUS_COLORS: Record<string, string> = {
   available: 'text-green-600',
@@ -91,6 +93,7 @@ export default function DriversPage() {
     medicalExpiry: '',
     tachoCardExpiry: '',
     status: 'available',
+    isActive: true,
     truckId: ''
   });
   useEffect(() => {
@@ -176,7 +179,7 @@ export default function DriversPage() {
         name: '', email: '', password: '', phone: '',
         licenseNumber: '', dailyRate: '', grossSalary: '',
         licenseExpiry: '', medicalExpiry: '', tachoCardExpiry: '',
-        status: 'available', truckId: ''
+        status: 'available', isActive: true, truckId: ''
       });
       loadDrivers();
     } catch (err: any) {
@@ -200,6 +203,7 @@ export default function DriversPage() {
       medicalExpiry: d.medicalExpiry ? d.medicalExpiry.slice(0, 10) : '',
       tachoCardExpiry: d.tachoCardExpiry ? d.tachoCardExpiry.slice(0, 10) : '',
       status: d.status || 'available',
+      isActive: d.isActive !== false,
       truckId: d.trucks?.[0]?.id || ''
     });
     setEditId(d.id);
@@ -231,6 +235,19 @@ export default function DriversPage() {
     }
   };
 
+  const isDriverActive = (d: any) => d.isActive !== false;
+  const toggleDriverActive = async (d: any, e?: any) => {
+    if (e?.stopPropagation) e.stopPropagation();
+    const next = !isDriverActive(d);
+    try {
+      await api.patch(`/drivers/${d.id}`, { isActive: next });
+      toast.success(t(next ? 'inactive_reactivated_toast' : 'inactive_deactivated_toast', next ? 'Reactivated' : 'Moved to inactive'));
+      loadDrivers();
+    } catch {
+      toast.error(t('error'));
+    }
+  };
+
   const setDriverStatus = async (d: any, val: string) => {
     try {
       await api.patch(`/drivers/${d.id}`, { status: val });
@@ -242,11 +259,17 @@ export default function DriversPage() {
   };
 
   const filtered = useMemo(() => drivers.filter(d => {
+    if (!isDriverActive(d)) return false;
     if (filters.status === 'off') {
       if (!['off', 'sick', 'vacation'].includes(d.status)) return false;
     } else if (filters.status !== 'all' && d.status !== filters.status) return false;
     return matchesSearch(search, d.user?.name, d.user?.email, d.licenseNumber, d.phone, d.status);
   }).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()), [drivers, search, filters]);
+
+  const inactiveDrivers = useMemo(() => drivers
+    .filter(d => !isDriverActive(d))
+    .filter(d => matchesSearch(search, d.user?.name, d.user?.email, d.licenseNumber, d.phone, d.status))
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()), [drivers, search]);
 
   const currentTableItems = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
@@ -256,7 +279,7 @@ export default function DriversPage() {
         setForm({
           name: '', email: '', password: '', phone: '', licenseNumber: '',
           licenseExpiry: '', medicalExpiry: '', tachoCardExpiry: '',
-          status: 'available', truckId: ''
+          status: 'available', isActive: true, truckId: ''
         });
         setEditId(null);
         setShowForm(true);
@@ -281,7 +304,8 @@ export default function DriversPage() {
 
   const availCount = drivers.filter(d => d.status === 'available').length;
   const inTripCount = drivers.filter(d => d.status === 'in_trip').length;
-  const offCount = drivers.filter(d => ['off', 'sick', 'vacation'].includes(d.status)).length;
+  const offCount = drivers.filter(d => isDriverActive(d) && ['off', 'sick', 'vacation'].includes(d.status)).length;
+  const inactiveCount = drivers.filter(d => !isDriverActive(d)).length;
   const docDates = (d: any) => [d.licenseExpiry, d.medicalExpiry, d.tachoCardExpiry].filter(Boolean);
   const expiredCount = drivers.filter(d => docDates(d).some(dt => isExpired(dt))).length;
   const soonCount = drivers.filter(d => docDates(d).some(dt => !isExpired(dt) && isExpiringSoon(dt))).length;
@@ -293,6 +317,7 @@ export default function DriversPage() {
     { key: 'off', label: t('kpi_drivers_off', 'Off / leave'), value: offCount, color: '#f59e0b', icon: TruckIcon, active: ['off', 'sick', 'vacation'].includes(filters.status), onClick: () => setFilters(f => ({ ...f, status: 'off' })) },
     { key: 'expired', label: t('kpi_drivers_expiring', 'Docs expired'), value: expiredCount, color: expiredCount > 0 ? '#ef4444' : '#22c55e', icon: AlertCircle },
     { key: 'soon', label: t('kpi_drivers_expiring_soon', 'Expiring in 30d'), value: soonCount, color: soonCount > 0 ? '#f59e0b' : '#22c55e', icon: Calendar },
+    { key: 'inactive', label: t('inactive_section_title', 'Inactive'), value: inactiveCount, color: '#94a3b8', icon: PowerOff },
   ];
 
   const setBulkStatus = async (status: string) => {
@@ -396,6 +421,10 @@ export default function DriversPage() {
       hideBelow: 'lg',
     },
     {
+      key: 'activeState', label: t('status', 'Status'), align: 'center',
+      render: d => <StatusBadge status={isDriverActive(d) ? 'active' : 'inactive'} label={t(isDriverActive(d) ? 'inactive_status_active' : 'inactive_status_inactive', isDriverActive(d) ? 'Active' : 'Inactive')} />,
+    },
+    {
       key: 'status', label: t('status', 'Status'), align: 'center', width: '160px',
       render: d => (
         <div className="flex justify-center" onClick={e => e.stopPropagation()}>
@@ -424,6 +453,7 @@ export default function DriversPage() {
             }
           }} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('download_driver_pdf', { name: d.user?.name || 'Driver', defaultValue: 'Download driver profile PDF: {{name}}' })}><FileText className="w-3.5 h-3.5" /></button>
           <button onClick={() => handleEdit(d)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('edit', 'Edit')}><Pencil className="w-3.5 h-3.5" /></button>
+          <button onClick={(e) => toggleDriverActive(d, e)} className={`p-1 rounded-lg hover:bg-surface transition-colors ${isDriverActive(d) ? 'text-text-secondary hover:text-amber-600' : 'text-emerald-600 hover:text-emerald-700'}`} title={t(isDriverActive(d) ? 'inactive_toggle_deactivate' : 'inactive_toggle_reactivate', isDriverActive(d) ? 'Move to inactive' : 'Reactivate')}><Power className="w-3.5 h-3.5" /></button>
           <button onClick={() => handleDelete(d.id)} className="p-1 text-text-secondary hover:text-error rounded-lg hover:bg-red-50 transition-colors" title={t('delete', 'Delete')}><Trash2 className="w-3.5 h-3.5" /></button>
         </div>
       ),
@@ -693,6 +723,17 @@ const tabs: TabDef[] = drawerDriver ? [
         <Pagination currentPage={currentPage} totalItems={filtered.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
       )}
 
+      <InactiveSection count={inactiveDrivers.length}>
+        <DataTable
+          columns={columns}
+          data={inactiveDrivers}
+          rowKey={(d: any) => d.id}
+          minWidth="1000px"
+          dense
+          onRowClick={(d: any) => setDrawerDriverId(d.id)}
+        />
+      </InactiveSection>
+
       <BulkBar count={selected.size} onClear={() => setSelected(new Set())}>
         <button onClick={() => setBulkStatus('available')} className="px-3 py-1 rounded-lg bg-green-500/90 hover:bg-green-500 text-white text-xs font-bold transition-colors">{t('available', 'Available')}</button>
         <button onClick={() => setBulkStatus('off')} className="px-3 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-500 text-white text-xs font-bold transition-colors">{t('unavailable', 'Off duty')}</button>
@@ -859,6 +900,20 @@ const tabs: TabDef[] = drawerDriver ? [
             <div>
               <label className="label font-semibold">{t('status')}</label>
               <CustomSelect value={form.status} onChange={val => setForm({ ...form, status: val })} options={STATUS_OPTIONS.map(s => ({ value: s.value, label: t(s.label as string), color: STATUS_COLORS[s.value] }))} />
+            </div>
+
+            {/* Active / inactive */}
+            <div>
+              <label className="label font-semibold">{t('status', 'Status')}</label>
+              <CustomSelect
+                value={form.isActive === false ? 'inactive' : 'active'}
+                onChange={val => setForm({ ...form, isActive: val === 'active' })}
+                options={[
+                  { value: 'active', label: t('inactive_status_active', 'Active') },
+                  { value: 'inactive', label: t('inactive_status_inactive', 'Inactive') },
+                ]}
+              />
+              <p className="text-[10px] text-text-secondary mt-1">{t('inactive_form_hint', 'An inactive record stays saved and can be reactivated at any time.')}</p>
             </div>
 
             {/* Truck Assignment */}

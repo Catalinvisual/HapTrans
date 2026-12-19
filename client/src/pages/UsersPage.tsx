@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Plus, Trash2, Pencil, Key, Search, Users, UserCheck, ShieldCheck, Truck,
   LogOut, X, ChevronLeft, ChevronRight, Check, UserPlus, UserCog, Mail,
-  Globe, Shield, Power, AlertTriangle, Loader2, RotateCcw,
+  Globe, Shield, Power, PowerOff, AlertTriangle, Loader2, RotateCcw,
 } from 'lucide-react';
 import api from '../lib/api';
 import ConfirmModal from '../components/ConfirmModal';
@@ -26,6 +26,7 @@ import DataTable from '../components/ui/DataTable';
 import CollabHint from '../components/collab/CollabHint';
 import { generatePolicyPassword, isStrongPassword } from '../lib/passwordPolicy';
 import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
+import InactiveSection from '../components/ui/InactiveSection';
 
 type UserForm = {
   email: string;
@@ -84,7 +85,6 @@ export default function UsersPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(25);
   const [roleFilter, setRoleFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
   const [selectedRowIndex, setSelectedRowIndex] = useState(-1);
 
   const load = () => api.get('/users').then(r => {
@@ -301,6 +301,22 @@ export default function UsersPage() {
     }
   };
 
+  const toggleUserActive = async (u: any, e?: any) => {
+    if (e?.stopPropagation) e.stopPropagation();
+    const activeNow = u.isActive !== false;
+    if (activeNow && currentUser?.id === u.id) {
+      toast.error(t('users_self_deactivate_hint'));
+      return;
+    }
+    try {
+      await api.patch(`/users/${u.id}`, { isActive: !activeNow });
+      toast.success(t(!activeNow ? 'inactive_reactivated_toast' : 'inactive_deactivated_toast', !activeNow ? 'Reactivated' : 'Moved to inactive'));
+      load();
+    } catch {
+      toast.error(t('error'));
+    }
+  };
+
   const executeDelete = async () => {
     if (!deactivateUser) return;
     try {
@@ -334,15 +350,17 @@ export default function UsersPage() {
     return date.toLocaleDateString(i18n.language || 'ro', { year: 'numeric', month: 'short', day: '2-digit' });
   };
 
-  const activeCount = users.filter(u => u.isActive).length;
-  const staffCount = users.filter(u => u.role !== 'driver').length;
-  const driverCount = users.filter(u => u.role === 'driver').length;
-  const filtered = users.filter(u => {
+  const activeCount = users.filter(u => u.isActive !== false).length;
+  const inactiveCount = users.filter(u => u.isActive === false).length;
+  const staffCount = users.filter(u => u.isActive !== false && u.role !== 'driver').length;
+  const driverCount = users.filter(u => u.isActive !== false && u.role === 'driver').length;
+  const baseFiltered = users.filter(u => {
     const matchRole = roleFilter === 'all' || u.role === roleFilter;
-    const matchStatus = statusFilter === 'all' || (statusFilter === 'active' ? !!u.isActive : !u.isActive);
     const matchSearch = matchesSearch(search, u.name, u.email, u.role, u.language);
-    return matchRole && matchStatus && matchSearch;
+    return matchRole && matchSearch;
   });
+  const filtered = baseFiltered.filter(u => u.isActive !== false);
+  const inactiveUsers = baseFiltered.filter(u => u.isActive === false);
   const currentTableItems = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   const editingSelf = !!editId && currentUser?.id === editId;
   const selectedLanguage = LANGUAGES.find(option => option.value === form.language)?.label || form.language;
@@ -798,6 +816,7 @@ export default function UsersPage() {
       { key: 'active', label: t('users_active'), value: activeCount, icon: UserCheck, color: 'text-success' },
       { key: 'staff', label: t('users_staff'), value: staffCount, icon: ShieldCheck, color: 'text-blue-600' },
       { key: 'drivers', label: t('users_drivers'), value: driverCount, icon: Truck, color: 'text-warning' },
+      { key: 'inactive', label: t('inactive_section_title', 'Inactive'), value: inactiveCount, icon: PowerOff, color: 'text-slate-500' },
     ]} />
 
     <div className="card flex items-center gap-2 px-3 py-2 flex-wrap">
@@ -818,17 +837,6 @@ export default function UsersPage() {
         options={[
           { value: 'all', label: t('users_all_roles') },
           ...ROLE_TEMPLATES.map(role => ({ value: role.value, label: t(role.labelKey) })),
-        ]}
-      />
-      <CustomSelect
-        size="sm"
-        className="w-[120px] shrink-0"
-        value={statusFilter}
-        onChange={value => { setStatusFilter(value); setCurrentPage(1); }}
-        options={[
-          { value: 'all', label: t('users_all_statuses') },
-          { value: 'active', label: t('status_active'), color: '#10B981' },
-          { value: 'inactive', label: t('status_inactive'), color: '#EF4444' },
         ]}
       />
       <span className="text-[10px] font-bold text-text-secondary uppercase bg-surface px-2 py-1.5 rounded-lg border border-border/50 shrink-0">
@@ -893,6 +901,9 @@ export default function UsersPage() {
                 <button onClick={() => openEdit(u)} className="p-1.5 text-text-secondary hover:text-primary rounded-lg hover:bg-primary/10 transition-all" title={t('edit_user')}>
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
+                <button onClick={(e) => toggleUserActive(u, e)} className={`p-1.5 rounded-lg transition-all ${u.isActive ? 'text-text-secondary hover:text-amber-600 hover:bg-amber-50' : 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50'}`} title={t(u.isActive ? 'inactive_toggle_deactivate' : 'inactive_toggle_reactivate', u.isActive ? 'Move to inactive' : 'Reactivate')}>
+                  <Power className="w-3.5 h-3.5" />
+                </button>
                 {u.role === 'driver' && currentUser?.role === 'admin' && (
                   <button onClick={() => setRevokeUser(u)} className="p-1.5 text-text-secondary hover:text-warning rounded-lg hover:bg-amber-50 transition-all" title={t('revoke_sessions')}>
                     <LogOut className="w-3.5 h-3.5" />
@@ -911,6 +922,50 @@ export default function UsersPage() {
       />
       <Pagination currentPage={currentPage} totalItems={filtered.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
     </div>
+
+    <InactiveSection count={inactiveUsers.length}>
+      <DataTable
+        dense
+        minWidth="980px"
+        rowKey={(u: any) => u.id}
+        data={inactiveUsers}
+        onRowClick={openEdit}
+        columns={[
+          {
+            key: 'user', label: t('users_col_user_contact'), align: 'left', render: (u: any) => (
+              <div>
+                <p className="font-bold text-[13px] text-text truncate max-w-[240px]">{u.name || (u.email ? u.email.split('@')[0] : '—')}</p>
+                <p className="text-[10px] text-text-secondary mt-0.5 truncate max-w-[240px]">{u.email}</p>
+              </div>
+            )
+          },
+          {
+            key: 'role', label: t('users_col_role_access'), align: 'left', render: (u: any) => (
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md border ${ROLE_BADGE[u.role] || 'bg-slate-500/10 text-slate-600 border-slate-500/20'}`}>
+                <span className="w-1.5 h-1.5 rounded-full bg-current" /> {t(u.role)}
+              </span>
+            )
+          },
+          {
+            key: 'created', label: t('users_col_created'), align: 'left', render: (u: any) => (
+              <span className="text-[11px] font-semibold text-text-secondary whitespace-nowrap">{formatDate(u.createdAt)}</span>
+            )
+          },
+          {
+            key: 'status', label: t('users_col_status_actions'), align: 'right', sticky: 'right', width: '150px', render: (u: any) => (
+              <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2 py-0.5 rounded-md border whitespace-nowrap bg-red-500/10 text-red-700 border-red-500/20">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500" /> {t('status_inactive')}
+                </span>
+                <button onClick={(e) => toggleUserActive(u, e)} className="p-1.5 text-emerald-600 hover:text-emerald-700 rounded-lg hover:bg-emerald-50 transition-all" title={t('inactive_toggle_reactivate', 'Reactivate')}>
+                  <Power className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )
+          },
+        ]}
+      />
+    </InactiveSection>
 
     <ConfirmModal
       isOpen={!!resetPasswordUser}

@@ -57,6 +57,9 @@ export class Client {
   @Column({ default: 'standard' })
   vatRule: string;
 
+  @Column({ type: 'boolean', default: true })
+  isActive: boolean;
+
   @OneToMany(() => PortalUser, (user) => user.client)
   portalUsers: PortalUser[];
 

@@ -20,6 +20,7 @@ import { orderInvoiceResources } from './orderInvoiceI18n';
 import { dashboardResources } from './dashboardI18n';
 import { dashboardProResources } from './dashboardProI18n';
 import { usersPageResources } from './usersI18n';
+import { activeStatusResources } from './activeStatusI18n';
 import { passwordResources } from './passwordI18n';
 import { usersRolesResources } from './usersRolesI18n';
 import { helpResources } from './help';
@@ -11297,6 +11298,12 @@ for (const lng of Object.keys(langOverrides)) {
 for (const lng of Object.keys(usersPageResources)) {
   if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
   Object.assign((resources as any)[lng].translation, usersPageResources[lng]);
+}
+
+// Active / inactive lifecycle strings shared by clients, drivers, fleet and users.
+for (const lng of Object.keys(activeStatusResources)) {
+  if (!(resources as any)[lng]) (resources as any)[lng] = { translation: {} };
+  Object.assign((resources as any)[lng].translation, activeStatusResources[lng]);
 }
 
 // Password lifecycle: renewal popup, policy hint and the expired sign-in message.

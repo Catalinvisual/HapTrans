@@ -1,7 +1,7 @@
 import { useSaveConfirm } from "../components/SaveConfirmProvider";
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Pencil, Trash2, Search, Truck as TruckIcon, Info, Users, Wrench, Fuel, Battery, Gauge, Boxes, Coins, CalendarDays, CheckCircle2, Settings2, AlertTriangle, User, Mail, Eye } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Truck as TruckIcon, Info, Users, Wrench, Fuel, Battery, Gauge, Boxes, Coins, CalendarDays, CheckCircle2, Settings2, AlertTriangle, User, Mail, Eye, Power, PowerOff } from 'lucide-react';
 import api from '../lib/api';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { focusFirstField } from '../lib/focusFirstField';
@@ -54,6 +54,7 @@ import { FileText, Clock } from 'lucide-react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import DateField from '../components/dashboard/DateField';
 import ActivityTimeline from '../components/ActivityTimeline';
+import InactiveSection from '../components/ui/InactiveSection';
 
 /** Ownership / variable cost inputs of the central cost model. */
 const COST_PROFILE_FIELDS = [
@@ -386,7 +387,7 @@ export default function TrucksPage() {
 
   const statusOptions: SelectOption[] = useMemo(() => [
     { value: 'all', label: t('all_statuses', 'All statuses') },
-    ...TRUCK_STATUSES.map(s => ({ value: s.value, label: t(s.label as string, s.value.replace(/_/g, ' ')) as string })),
+    ...TRUCK_STATUSES.filter(s => s.value !== 'inactive').map(s => ({ value: s.value, label: t(s.label as string, s.value.replace(/_/g, ' ')) as string })),
   ], [t]);
 
   const fuelOptions: SelectOption[] = useMemo(() => [
@@ -414,18 +415,29 @@ export default function TrucksPage() {
 
   const filtered = useMemo(() => {
     return trucks.filter(tr => {
+      if (tr.status === 'inactive') return false;
       if (filters.status !== 'all' && tr.status !== filters.status) return false;
       if (filters.type !== 'all' && (tr.truckType || 'tautliner') !== filters.type) return false;
       if (filters.fuel !== 'all' && normalizeTruckFuelType(tr.fuelType) !== filters.fuel) return false;
       return matchesSearch(search, tr.plateNumber, tr.brand, tr.model, tr.vin, tr.registrationCountry, tr.truckType, tr.euronorm, driverName(tr.driver), fuelTypeLabel(tr.fuelType, t));
     });
-  }, [trucks, search, filters]);
+  }, [trucks, search, filters, t]);
+
+  const inactiveList = useMemo(() => {
+    return trucks.filter(tr => {
+      if (tr.status !== 'inactive') return false;
+      if (filters.type !== 'all' && (tr.truckType || 'tautliner') !== filters.type) return false;
+      if (filters.fuel !== 'all' && normalizeTruckFuelType(tr.fuelType) !== filters.fuel) return false;
+      return matchesSearch(search, tr.plateNumber, tr.brand, tr.model, tr.vin, tr.registrationCountry, tr.truckType, tr.euronorm, driverName(tr.driver), fuelTypeLabel(tr.fuelType, t));
+    });
+  }, [trucks, search, filters, t]);
 
   const sorted = useMemo(() => [...filtered].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()), [filtered]);
   const paginated = sorted.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   const inTripCount = trucks.filter(tr => tr.status === 'in_trip').length;
   const availCount = trucks.filter(tr => tr.status === 'active').length;
+  const inactiveCount = trucks.filter(tr => tr.status === 'inactive').length;
   const maintCount = trucks.filter(tr => maintOverdue(tr) || maintWarning(tr)).length;
   const withCost = trucks.filter(tr => Number(tr.costPerKm || 0) > 0);
   const avgCost = withCost.length ? withCost.reduce((s, tr) => s + Number(tr.costPerKm), 0) / withCost.length : 0;
@@ -436,8 +448,20 @@ export default function TrucksPage() {
     { key: 'in_trip', label: t('kpi_trucks_in_trip', 'In trip'), value: inTripCount, color: '#6366f1', icon: CalendarDays, active: filters.status === 'in_trip', onClick: () => setFilters(f => ({ ...f, status: 'in_trip', type: 'all' })) },
     { key: 'available', label: t('kpi_trucks_available', 'Available'), value: availCount, color: '#22c55e', icon: CheckCircle2, active: filters.status === 'active', onClick: () => setFilters(f => ({ ...f, status: 'active', type: 'all' })) },
     { key: 'maintenance', label: t('kpi_trucks_maintenance', 'Service due'), value: maintCount, color: maintCount > 0 ? '#ef4444' : '#22c55e', icon: Wrench, onClick: () => setFilters(f => ({ ...f, status: 'maintenance' })) },
+    { key: 'inactive', label: t('inactive_section_title', 'Inactive'), value: inactiveCount, color: '#94a3b8', icon: PowerOff },
     { key: 'avg_cost', label: t('kpi_trucks_avg_cost', 'Avg cost/km'), value: avgCost ? fmtMoney(avgCost) : '—', color: '#f97316', icon: Coins },
   ];
+
+  const toggleTruckActive = async (tr: any) => {
+    const next = tr.status === 'inactive' ? 'active' : 'inactive';
+    try {
+      await api.patch(`/trucks/${tr.id}`, { status: next });
+      toast.success(t(next === 'active' ? 'inactive_reactivated_toast' : 'inactive_deactivated_toast', next === 'active' ? 'Reactivated' : 'Moved to inactive'));
+      load();
+    } catch {
+      toast.error(t('error', 'Eroare'));
+    }
+  };
 
   const setBulkStatus = async (status: string) => {
     const ids = [...selected];
@@ -757,6 +781,7 @@ export default function TrucksPage() {
           </button>
           <button onClick={() => setDrawerTruckId(tr.id)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('details', 'Details')}><Eye className="w-3 h-3" /></button>
           <button onClick={() => openEdit(tr)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('edit', 'Edit')}><Pencil className="w-3 h-3" /></button>
+          <button onClick={(e) => { e.stopPropagation(); toggleTruckActive(tr); }} className={`p-1 rounded-lg hover:bg-surface transition-colors ${tr.status === 'inactive' ? 'text-emerald-600 hover:text-emerald-700' : 'text-text-secondary hover:text-amber-600'}`} title={t(tr.status === 'inactive' ? 'inactive_toggle_reactivate' : 'inactive_toggle_deactivate', tr.status === 'inactive' ? 'Reactivate' : 'Move to inactive')}><Power className="w-3 h-3" /></button>
           <button onClick={() => setDeleteId(tr.id)} className="p-1 text-text-secondary hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors" title={t('delete', 'Delete')}><Trash2 className="w-3 h-3" /></button>
         </div>
       ),
@@ -1166,6 +1191,17 @@ export default function TrucksPage() {
       {filtered.length > itemsPerPage && (
         <Pagination currentPage={currentPage} totalItems={filtered.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
       )}
+
+      <InactiveSection count={inactiveList.length}>
+        <DataTable
+          columns={columns}
+          data={inactiveList}
+          rowKey={(tr: any) => tr.id}
+          minWidth="1040px"
+          dense
+          onRowClick={(tr: any) => setDrawerTruckId(tr.id)}
+        />
+      </InactiveSection>
 
       <BulkBar count={selected.size} onClear={() => setSelected(new Set())}>
         <button onClick={() => setBulkStatus('maintenance')} className="px-3 py-1 rounded-lg bg-amber-500/90 hover:bg-amber-500 text-white text-xs font-bold transition-colors"><Wrench className="w-3.5 h-3.5 inline mr-1" />{t('bulk_set_maintenance', 'Service')}</button>

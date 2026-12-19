@@ -80,6 +80,9 @@ async function preFlightDbFix(): Promise<void> {
     }
     // Unblock the login JOIN (users LEFT JOIN drivers on drivers.userId)
     await client.query(`ALTER TABLE IF EXISTS "drivers" ADD COLUMN IF NOT EXISTS "userId" uuid`);
+    // Active / inactive lifecycle for master data kept instead of deleted.
+    await client.query(`ALTER TABLE IF EXISTS "clients" ADD COLUMN IF NOT EXISTS "isActive" boolean DEFAULT true`).catch(() => {});
+    await client.query(`ALTER TABLE IF EXISTS "drivers" ADD COLUMN IF NOT EXISTS "isActive" boolean DEFAULT true`).catch(() => {});
     // Make the users table accept legacy login/seed writes even when it was
     // created by the other system in the shared database (no password/name/role
     // columns, no default on the other system's updated_at).

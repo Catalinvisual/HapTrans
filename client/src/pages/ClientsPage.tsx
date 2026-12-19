@@ -1,7 +1,7 @@
 import { useSaveConfirm } from "../components/SaveConfirmProvider";
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Plus, Pencil, Search, Trash2, Users, Percent, Calendar, FileText, Eye } from 'lucide-react';
+import { Plus, Pencil, Search, Trash2, Users, Percent, Calendar, FileText, Eye, Power, PowerOff } from 'lucide-react';
 import api from '../lib/api';
 import { useRecordCollaboration } from '../hooks/useRecordCollaboration';
 import ClientFormDrawer, { EMPTY_CLIENT_FORM } from '../components/ClientFormDrawer';
@@ -22,6 +22,8 @@ import { useTableShortcuts } from '../hooks/useTableShortcuts';
 import { useSettingsStore } from '../store/settingsStore';
 import { generateClientPdf } from '../lib/pdfGenerator';
 import { archiveAndDownloadPdf } from '../lib/pdfArchiveHelper';
+import InactiveSection from '../components/ui/InactiveSection';
+import StatusBadge from '../components/ui/StatusBadge';
 
 export default function ClientsPage() {
   const confirmSave = useSaveConfirm();
@@ -94,6 +96,18 @@ export default function ClientsPage() {
     }
   };
   const handleDelete = (id: string) => setDeleteId(id);
+  const isClientActive = (c: any) => c.isActive !== false;
+  const toggleClientActive = async (c: any, e?: any) => {
+    if (e?.stopPropagation) e.stopPropagation();
+    const next = !isClientActive(c);
+    try {
+      await api.patch(`/clients/${c.id}`, { isActive: next });
+      toast.success(t(next ? 'inactive_reactivated_toast' : 'inactive_deactivated_toast', next ? 'Reactivated' : 'Moved to inactive'));
+      load();
+    } catch {
+      toast.error(t('error'));
+    }
+  };
   const executeDelete = async () => {
     if (!deleteId) return;
     try {
@@ -108,15 +122,18 @@ export default function ClientsPage() {
   };
   const filtered = clients.filter(c => matchesSearch(search, c.name, c.cui, c.address, c.contactName, c.contactEmail, c.phone)).sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
+  const activeClients = filtered.filter(isClientActive);
+  const inactiveClients = filtered.filter(c => !isClientActive(c));
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const kpis = [
     { key: 'total', label: t('clients_total', 'Total clients'), value: clients.length, icon: Users },
-    { key: 'rates', label: t('clients_with_rates', 'Clients with rates'), value: clients.filter(c => (c.rates || []).length > 0).length, color: '#f97316', icon: FileText },
-    { key: 'new_month', label: t('clients_new_month', 'New this month'), value: clients.filter(c => c.createdAt && new Date(c.createdAt) >= monthStart).length, color: '#22c55e', icon: Calendar },
-    { key: 'discount', label: t('clients_discount', 'With discount'), value: clients.filter(c => Number(c.discount || 0) > 0).length, color: '#6366f1', icon: Percent },
+    { key: 'rates', label: t('clients_with_rates', 'Clients with rates'), value: activeClients.filter(c => (c.rates || []).length > 0).length, color: '#f97316', icon: FileText },
+    { key: 'new_month', label: t('clients_new_month', 'New this month'), value: activeClients.filter(c => c.createdAt && new Date(c.createdAt) >= monthStart).length, color: '#22c55e', icon: Calendar },
+    { key: 'discount', label: t('clients_discount', 'With discount'), value: activeClients.filter(c => Number(c.discount || 0) > 0).length, color: '#6366f1', icon: Percent },
+    { key: 'inactive', label: t('inactive_section_title', 'Inactive'), value: clients.filter(c => !isClientActive(c)).length, color: '#94a3b8', icon: PowerOff },
   ];
-  const currentTableItems = filtered.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const currentTableItems = activeClients.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   const columns: Column<any>[] = [
     {
@@ -168,9 +185,14 @@ export default function ClientsPage() {
       hideBelow: 'md',
     },
     {
-      key: 'actions', label: t('actions'), align: 'right', sticky: 'right', width: '110px',
+      key: 'status', label: t('status', 'Status'), align: 'center',
+      render: c => <StatusBadge status={isClientActive(c) ? 'active' : 'inactive'} label={t(isClientActive(c) ? 'inactive_status_active' : 'inactive_status_inactive', isClientActive(c) ? 'Active' : 'Inactive')} />,
+    },
+    {
+      key: 'actions', label: t('actions'), align: 'right', sticky: 'right', width: '140px',
       render: c => (
         <div className="flex items-center justify-end gap-0.5" onClick={e => e.stopPropagation()}>
+          <button onClick={(e) => toggleClientActive(c, e)} className={`p-1 rounded-lg hover:bg-surface transition-colors ${isClientActive(c) ? 'text-text-secondary hover:text-amber-600' : 'text-emerald-600 hover:text-emerald-700'}`} title={t(isClientActive(c) ? 'inactive_toggle_deactivate' : 'inactive_toggle_reactivate', isClientActive(c) ? 'Move to inactive' : 'Reactivate')}><Power className="w-3.5 h-3.5" /></button>
           <button onClick={() => setSelectedClient(c)} className="p-1 text-text-secondary hover:text-primary rounded-lg hover:bg-surface transition-colors" title={t('viewDetails', 'View Details')}><Eye className="w-3.5 h-3.5" /></button>
           <button onClick={async () => {
             try {
@@ -252,7 +274,7 @@ export default function ClientsPage() {
             </button>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] font-semibold text-text-secondary whitespace-nowrap">{filtered.length} {t('results')}</span>
+            <span className="text-[11px] font-semibold text-text-secondary whitespace-nowrap">{activeClients.length} {t('results')}</span>
             <button onClick={() => {
             setShowForm(!showForm);
             setEditId(null);
@@ -278,8 +300,19 @@ export default function ClientsPage() {
             </div>
           }
         />
-        <Pagination currentPage={currentPage} totalItems={filtered.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
+        <Pagination currentPage={currentPage} totalItems={activeClients.length} itemsPerPage={itemsPerPage} onPageChange={setCurrentPage} onItemsPerPageChange={setItemsPerPage} />
       </div>
+
+      <InactiveSection count={inactiveClients.length}>
+        <DataTable
+          columns={columns}
+          data={inactiveClients}
+          rowKey={(c: any) => c.id}
+          minWidth="880px"
+          dense
+          onRowClick={(c: any) => setSelectedClient(c)}
+        />
+      </InactiveSection>
 
       <ExportModal isOpen={showExport} onClose={() => setShowExport(false)} data={filtered} filename="Clients_HapCargo" title="Clients" sheetName="Clients" getDateField={item => item.createdAt} headers={[{
       key: 'createdAt',
