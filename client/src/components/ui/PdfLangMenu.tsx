@@ -132,7 +132,7 @@ function PdfLangDialog({
   const content = (
     <div
       data-pdf-lang-dialog=""
-      className="fixed inset-0 z-[10070] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[100002] flex items-center justify-center p-4"
       onMouseDown={(event) => {
         event.stopPropagation();
       }}
