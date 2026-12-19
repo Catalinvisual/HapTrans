@@ -201,4 +201,10 @@ export const pdfLabels: Record<string, string[]> = {
   e_dataset: ['Set de date', 'Dataset', 'Dataset', 'Datensatz', 'Jeu de données', 'Conjunto de datos', 'Zbiór danych'],
   e_source: ['Sursă', 'Source', 'Bron', 'Quelle', 'Source', 'Fuente', 'Źródło'],
   e_methodology_quality: ['Metodologie și calitatea datelor', 'Methodology and data quality', 'Methodologie en datakwaliteit', 'Methodik und Datenqualität', 'Méthodologie et qualité des données', 'Metodología y calidad de los datos', 'Metodologia i jakość danych'],
+
+  // ── Language dialog shown before any PDF is generated ─────────────────────
+  ui_pdf_lang_title: ['Limba documentului PDF', 'PDF document language', 'Taal van het PDF-document', 'Sprache des PDF-Dokuments', 'Langue du document PDF', 'Idioma del documento PDF', 'Język dokumentu PDF'],
+  ui_pdf_lang_subtitle: ['Alege limba în care va fi generat fișierul. Poți schimba limba oricând.', 'Choose the language for the generated file. You can change it at any time.', 'Kies de taal voor het gegenereerde bestand. Je kunt dit altijd wijzigen.', 'Wähle die Sprache für die erzeugte Datei. Du kannst sie jederzeit ändern.', 'Choisissez la langue du fichier généré. Vous pouvez la modifier à tout moment.', 'Elige el idioma del archivo generado. Puedes cambiarlo en cualquier momento.', 'Wybierz język generowanego pliku. Możesz go zmienić w każdej chwili.'],
+  ui_pdf_lang_generate: ['Generează PDF', 'Generate PDF', 'PDF genereren', 'PDF erstellen', 'Générer le PDF', 'Generar PDF', 'Generuj PDF'],
+  ui_pdf_lang_cancel: ['Anulează', 'Cancel', 'Annuleren', 'Abbrechen', 'Annuler', 'Cancelar', 'Anuluj'],
 };

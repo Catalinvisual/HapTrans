@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Check } from 'lucide-react';
-import { PDF_LANGUAGES, getPdfLang, rememberPdfLang } from '../../lib/pdfLang';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown, Check, FileText, Globe, X } from 'lucide-react';
+import { PDF_LANGUAGES, getPdfLang, rememberPdfLang, pdfTranslator, normalizePdfLang } from '../../lib/pdfLang';
 import type { PdfLang } from '../../lib/pdfLang';
 
 /**
@@ -94,6 +95,137 @@ function PdfLangMenuList({
   );
 }
 
+/**
+ * Centered modal shown before a PDF is generated. Its texts follow the
+ * interface language; picking a language confirms and starts the export.
+ */
+function PdfLangDialog({
+  initial,
+  onSelect,
+  onClose,
+}: {
+  initial: PdfLang;
+  onSelect: (lang: PdfLang) => void;
+  onClose: () => void;
+}) {
+  const { i18n } = useTranslation();
+  const uiTranslator = pdfTranslator(normalizePdfLang(i18n.language) || 'en');
+  const [selected, setSelected] = useState<PdfLang>(initial);
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key === 'Enter' && (event.target as HTMLElement)?.closest('[role="dialog"]')) {
+        onSelect(selected);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onClose, onSelect, selected]);
+
+  const content = (
+    <div
+      className="fixed inset-0 z-[10070] flex items-center justify-center p-4"
+      onMouseDown={(event) => {
+        event.stopPropagation();
+      }}
+    >
+      <div className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm animate-fade-in dark:bg-black/60" onClick={onClose} />
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pdf-lang-title"
+        className="relative w-full max-w-md overflow-hidden rounded-3xl border border-border/70 bg-card text-text shadow-[0_24px_60px_-24px_rgba(15,23,42,0.35)] animate-fade-in dark:shadow-2xl"
+      >
+        <div className="flex items-start gap-3 border-b border-border/60 px-5 pb-4 pt-5">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <FileText className="h-5 w-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id="pdf-lang-title" className="text-base font-black text-text">
+              {uiTranslator('ui_pdf_lang_title')}
+            </h2>
+            <p className="mt-1 text-xs font-medium leading-relaxed text-text-secondary">
+              {uiTranslator('ui_pdf_lang_subtitle')}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-surface hover:text-text"
+            aria-label={uiTranslator('ui_pdf_lang_cancel')}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="p-4">
+          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.12em] text-text-secondary">
+            <Globe className="h-3.5 w-3.5 text-primary" />
+            {uiTranslator('ui_pdf_lang_title')}
+          </div>
+          <div role="radiogroup" className="grid grid-cols-2 gap-2">
+            {PDF_LANGUAGES.map((lang) => {
+              const active = lang.code === selected;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setSelected(lang.code)}
+                  onDoubleClick={() => onSelect(lang.code)}
+                  className={`group flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-sm transition-all ${
+                    active
+                      ? 'border-primary bg-primary/10 text-primary shadow-sm'
+                      : 'border-border/70 bg-surface/40 text-text hover:border-primary/50 hover:bg-orange-50 dark:hover:bg-primary/15'
+                  }`}
+                >
+                  <img
+                    src={lang.flag}
+                    alt={lang.label}
+                    className="h-6 w-6 shrink-0 select-none rounded-full border border-border object-cover shadow-sm"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold">{lang.label}</span>
+                    <span className="block text-[10px] font-bold uppercase tracking-wide text-text-secondary">
+                      {lang.code}
+                    </span>
+                  </span>
+                  {active && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-border/60 bg-surface/40 px-5 py-4">
+          <button type="button" onClick={onClose} className="btn-secondary !px-4 !py-2 text-xs">
+            {uiTranslator('ui_pdf_lang_cancel')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelect(selected)}
+            className="btn-primary !px-4 !py-2 text-xs"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            {uiTranslator('ui_pdf_lang_generate')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : null;
+}
+
 /** Standalone switch (flag + code + chevron), same look as the header language switch. */
 export function PdfLangSwitch({
   value,
@@ -140,22 +272,19 @@ export function PdfLangSwitch({
 }
 
 /**
- * Wraps an existing PDF button. A click opens the language menu anchored to the
- * button; picking a language calls onPick with it.
+ * Wraps an existing PDF button. A click opens a centered language dialog;
+ * confirming with a language calls onPick with it.
  */
 export function PdfLangPicker({
   onPick,
   children,
   className = '',
-  align = 'right',
 }: {
   onPick: (lang: PdfLang) => void;
   children: React.ReactNode;
   className?: string;
-  align?: 'left' | 'right';
 }) {
   const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
 
   const select = (lang: PdfLang) => {
     rememberPdfLang(lang);
@@ -165,22 +294,19 @@ export function PdfLangPicker({
 
   return (
     <div
-      ref={wrapRef}
       className={`relative inline-flex ${className}`}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        setOpen((prev) => !prev);
+        setOpen(true);
       }}
     >
       {children}
       {open && (
-        <PdfLangMenuList
-          value={getPdfLang()}
+        <PdfLangDialog
+          initial={getPdfLang()}
           onSelect={select}
           onClose={() => setOpen(false)}
-          anchor={wrapRef.current}
-          align={align}
         />
       )}
     </div>
