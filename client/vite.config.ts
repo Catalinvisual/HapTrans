@@ -105,7 +105,7 @@ export default defineConfig({
           }
         ],
         navigateFallback: '/index.html',
-        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,ttf}'],
         // A new deployment must take over without leaving old precaches behind
         // or waiting for every tab to close.
         cleanupOutdatedCaches: true,

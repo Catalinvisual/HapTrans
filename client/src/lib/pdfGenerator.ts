@@ -10,7 +10,7 @@ import { transportTypeLabel } from './transportType';
 import { driverDisplayName, driverEntityDisplayName } from './driverName';
 import {
   drawPdfHeader, finishPdf, pdfSafe, pdfSectionTitle,
-  PDF_HEAD_STYLES, PDF_TABLE_STYLES, PDF_ALT_ROW_STYLES, PDF_INK, PDF_MUTED, PDF_LINE,
+  PDF_HEAD_STYLES, PDF_TABLE_STYLES, PDF_ALT_ROW_STYLES, PDF_INK, PDF_MUTED, PDF_LINE, PDF_FONT,
 } from './pdfTheme';
 import i18n from './i18n';
 import { getPdfLang, normalizePdfLang, pdfStatusLabel, pdfTranslator } from './pdfLang';
@@ -153,14 +153,14 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
   };
 
   const drawCargoBlock = (startY: number) => {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(...PDF_INK);
     doc.text(t('o_cargo_details'), 40, startY);
     const nextY = startY + 8;
     if (cargoRows.length > 0) return drawCargoTable(nextY);
     const description = normalizeText(order?.cargoDetails || '');
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.setFontSize(9);
     doc.setTextColor(71, 85, 105);
     doc.text(doc.splitTextToSize(description || t('o_no_cargo'), 760), 40, nextY + 6);
@@ -203,7 +203,7 @@ export async function generateOrderPdf(order: any, company: CompanySettings | nu
   const adrItems = (order?.cargoItems || []).filter((c: any) => c.isAdr || c.unNumber || c.adrClass);
   if (adrItems.length > 0) {
     if (currentY > 500) { doc.addPage(); currentY = 60; }
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(180, 83, 9);
     doc.text(doc.splitTextToSize(t('o_adr_title'), 760), 40, currentY);

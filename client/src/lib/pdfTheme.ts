@@ -14,6 +14,81 @@ import { useAuthStore } from '../store/authStore';
 
 export type PdfUnit = 'pt' | 'mm';
 
+/**
+ * Unicode font used by every jsPDF document. jsPDF's built-in Helvetica is
+ * WinAnsi only, so Romanian, Polish, German, French or Spanish diacritics used
+ * to print as broken glyphs or had to be stripped. Noto Sans covers all seven
+ * TMS languages and keeps the text exactly as the user typed it.
+ */
+export const PDF_FONT = 'PdfSans';
+
+interface PdfFontData {
+  regular: string;
+  bold: string;
+}
+
+let pdfFontPromise: Promise<PdfFontData | null> | null = null;
+
+function bufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function loadPdfFontFile(url: string): Promise<string | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    return bufferToBase64(await response.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+function loadPdfFontData(): Promise<PdfFontData | null> {
+  if (!pdfFontPromise) {
+    pdfFontPromise = Promise.all([
+      loadPdfFontFile('/fonts/NotoSans-Regular.ttf'),
+      loadPdfFontFile('/fonts/NotoSans-Bold.ttf'),
+    ]).then(([regular, bold]) => (regular && bold ? { regular, bold } : null));
+  }
+  return pdfFontPromise;
+}
+
+/**
+ * Registers the Unicode font on one document and redirects the built-in
+ * helvetica requests (autoTable and existing setFont calls) to it, so every
+ * text run, table cell and header uses the same font.
+ */
+export async function ensurePdfFont(doc: jsPDF): Promise<boolean> {
+  if ((doc as any).__pdfUnicodeFont) return true;
+  const data = await loadPdfFontData();
+  if (!data) return false;
+  try {
+    doc.addFileToVFS('NotoSans-Regular.ttf', data.regular);
+    doc.addFileToVFS('NotoSans-Bold.ttf', data.bold);
+    doc.addFont('NotoSans-Regular.ttf', PDF_FONT, 'normal');
+    doc.addFont('NotoSans-Bold.ttf', PDF_FONT, 'bold');
+    const originalSetFont = doc.setFont.bind(doc);
+    (doc as any).setFont = (fontName?: string, fontStyle?: string, options?: any) => {
+      const name = !fontName || ['helvetica', 'times', 'courier'].includes(String(fontName).toLowerCase())
+        ? PDF_FONT
+        : fontName;
+      const style = fontStyle === 'italic' ? 'normal' : fontStyle === 'bolditalic' ? 'bold' : fontStyle;
+      return (originalSetFont as any)(name, style, options);
+    };
+    (doc as any).__pdfUnicodeFont = true;
+    doc.setFont(PDF_FONT, 'normal');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const PDF_ORANGE: [number, number, number] = [255, 90, 0];
 export const PDF_ORANGE_SOFT: [number, number, number] = [255, 237, 227];
 export const PDF_INK: [number, number, number] = [15, 23, 42];
@@ -27,6 +102,7 @@ export const PDF_LINE: [number, number, number] = [229, 231, 235];
 const LEFT = 'left' as const;
 
 export const PDF_HEAD_STYLES = {
+  font: PDF_FONT,
   fillColor: PDF_ORANGE_SOFT,
   textColor: PDF_INK,
   fontStyle: 'bold' as const,
@@ -36,6 +112,7 @@ export const PDF_HEAD_STYLES = {
 };
 
 export const PDF_TABLE_STYLES = {
+  font: PDF_FONT,
   fontSize: 8.5,
   cellPadding: 4,
   textColor: PDF_BODY,
@@ -52,25 +129,19 @@ const SUBSCRIPTS: Record<string, string> = {
 };
 
 /**
- * jsPDF's built-in Helvetica is WinAnsi. Text that carries arrows, subscripts
- * or glyphs WinAnsi has no slot for used to print as "‡" or blank boxes, so
- * every string handed to jsPDF goes through here first: the meaning is kept,
- * only the unsupported typography is replaced.
+ * Every string handed to jsPDF goes through here first. The document uses the
+ * embedded Noto Sans font, so diacritics (ă, ș, ț, ł, ż, ü, é, ñ, ...) stay
+ * intact. Only invisible control characters, arrows, emoji and subscript
+ * digits without a plain equivalent are cleaned up.
  */
 export function pdfSafe(value: unknown): string {
   return String(value ?? '')
     .replace(/[\u2190-\u21ff\u27f0-\u27ff]/g, ' - ')
-    .replace(/[\u2000-\u200f\u2028-\u202f]/g, ' ')
     .replace(/[\u2080-\u2089]/g, (char) => SUBSCRIPTS[char] || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/ł/g, 'l')
-    .replace(/Ł/g, 'L')
-    .replace(/ø/g, 'o')
-    .replace(/Ø/g, 'O')
-    .replace(/ß/g, 'ss')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE0E\uFE0F\uFEFF]/g, '')
+    .replace(/[\u00A0\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/g, ' ')
+    .replace(/\p{Extended_Pictographic}/gu, '')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;:])/g, '$1')
     .trim();
@@ -184,6 +255,7 @@ export interface PdfHeaderResult {
 
 /** White page header: logo top-left, generation stamp top-right, orange rule. */
 export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Promise<PdfHeaderResult> {
+  await ensurePdfFont(doc);
   const unit = options.unit || 'mm';
   const s = unitScale(unit);
   const margin = (options.marginMm ?? 14) * s;
@@ -211,7 +283,7 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
       // Corrupt image data: fall through to the text fallback below.
     }
   } else if (company?.name) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(13);
     doc.setTextColor(...PDF_INK);
     brandWidth = doc.getTextWidth(pdfSafe(company.name));
@@ -222,7 +294,7 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
   const stamp = options.hideStamp
     ? []
     : [pdfDateTime(), pdfGeneratedBy(), ...(options.meta || [])].filter(Boolean);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT, 'normal');
   doc.setFontSize(7.4);
   doc.setTextColor(...PDF_MUTED);
   const stampWidth = stamp.reduce(
@@ -240,7 +312,7 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
   const gapEnd = pageWidth - margin - stampWidth - 8 * s;
   const gapWidth = gapEnd - gapStart;
   if (contactLines.length && gapWidth >= 42 * s) {
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.setFontSize(7.6);
     doc.setTextColor(...PDF_BODY);
     const wrapped = contactLines.flatMap(
@@ -256,21 +328,21 @@ export async function drawPdfHeader(doc: jsPDF, options: PdfHeaderOptions): Prom
   }
 
   const titleY = top + 22.5 * s;
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT, 'bold');
   doc.setFontSize(13.5);
   doc.setTextColor(...PDF_INK);
   doc.text(pdfSafe(options.title), margin, titleY, { maxWidth: pageWidth - margin * 2 - 34 * s });
 
   let cursor = titleY + 5.4 * s;
   if (options.subtitle) {
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.setFontSize(8.6);
     doc.setTextColor(...PDF_MUTED);
     doc.text(pdfSafe(options.subtitle), margin, cursor, { maxWidth: pageWidth - margin * 2 - 34 * s });
     cursor += 4.6 * s;
   }
   if (options.details?.length) {
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.setFontSize(7.8);
     doc.setTextColor(...PDF_MUTED);
     for (const detail of options.details) {
@@ -298,7 +370,7 @@ export function pdfSectionTitle(doc: jsPDF, text: string, x: number, y: number, 
   const s = unitScale(unit);
   doc.setFillColor(...PDF_ORANGE);
   doc.rect(x, y - 2.9 * s, 1.4 * s, 3.4 * s, 'F');
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT, 'bold');
   doc.setFontSize(10);
   doc.setTextColor(...PDF_INK);
   doc.text(pdfSafe(text), x + 3.4 * s, y);
@@ -337,7 +409,7 @@ export function drawPdfFooter(doc: jsPDF, options: PdfFooterOptions = {}): void 
     doc.line(margin, pageHeight - 12 * s, pageWidth - margin, pageHeight - 12 * s);
     doc.setFillColor(...PDF_ORANGE);
     doc.rect(margin, pageHeight - 8.4 * s, 2 * s, 2 * s, 'F');
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.setFontSize(7.2);
     doc.setTextColor(...PDF_MUTED);
     doc.text(label, margin + 4 * s, pageHeight - 6.8 * s);
