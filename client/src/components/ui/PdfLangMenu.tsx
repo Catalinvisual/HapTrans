@@ -135,8 +135,17 @@ function PdfLangDialog({
       onMouseDown={(event) => {
         event.stopPropagation();
       }}
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
     >
-      <div className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm animate-fade-in dark:bg-black/60" onClick={onClose} />
+      <div
+        className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm animate-fade-in dark:bg-black/60"
+        onClick={(event) => {
+          event.stopPropagation();
+          onClose();
+        }}
+      />
       <div
         ref={dialogRef}
         role="dialog"
