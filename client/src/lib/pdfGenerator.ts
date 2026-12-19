@@ -250,7 +250,7 @@ export async function generateClientPdf(client: any, company: CompanySettings | 
   const t = pdfTranslator(lang);
   const { doc, startY } = await createBaseDocument(`${t('profile_client_title')}: ${client?.name || 'N/A'}`, company, 'landscape');
 
-  profileTable(doc, startY, t, [t('f_field'), t('f_details')], [
+  profileTable(doc, startY, t, [t('f_information'), t('f_details')], [
     [t('f_client_name'), client?.name || '—'],
     [t('f_registration_number'), client?.regNo || '—'],
     [t('f_vat_number'), client?.vatNo || '—'],
@@ -281,7 +281,7 @@ export async function generateTruckPdf(truck: any, company: CompanySettings | nu
     ? fuelTypeLabel(truck.fuelType, fuelT)
     : t('f_fuel_not_configured');
 
-  profileTable(doc, startY, t, [t('f_specification'), t('f_value')], [
+  profileTable(doc, startY, t, [t('f_information'), t('f_details')], [
     [t('f_plate_number'), truck?.plateNumber || '—'],
     [t('f_brand_model'), `${truck?.brand || ''} ${truck?.model || ''}`.trim() || '—'],
     [t('f_vin'), truck?.vin || '—'],
@@ -310,7 +310,7 @@ export async function generateTrailerPdf(trailer: any, company: CompanySettings 
   const t = pdfTranslator(lang);
   const { doc, startY } = await createBaseDocument(`${t('profile_trailer_title')}: ${trailer?.plateNumber || 'N/A'}`, company, 'landscape');
 
-  profileTable(doc, startY, t, [t('f_specification'), t('f_value')], [
+  profileTable(doc, startY, t, [t('f_information'), t('f_details')], [
     [t('f_plate_number'), trailer?.plateNumber || '—'],
     [t('f_type'), trailer?.type ? pdfStatusLabel(trailer.type, t) : '—'],
     [t('f_status'), pdfStatusLabel(trailer?.status, t)],
@@ -375,7 +375,7 @@ export async function generateTripPdf(trip: any, company: CompanySettings | null
   autoTable(doc, {
     startY: currentY,
     theme: 'grid',
-    head: [[t('t_spec'), t('f_details'), t('t_planning_timing'), t('t_schedule')]],
+    head: [[t('f_information'), t('f_details'), t('t_planning_timing'), t('t_schedule')]],
     headStyles: { ...PDF_HEAD_STYLES, fontSize: 9 },
     styles: { ...PDF_TABLE_STYLES, fontSize: 9, cellPadding: 5, overflow: 'linebreak' },
     alternateRowStyles: PDF_ALT_ROW_STYLES,
