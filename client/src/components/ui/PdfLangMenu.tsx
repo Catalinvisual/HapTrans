@@ -131,6 +131,7 @@ function PdfLangDialog({
 
   const content = (
     <div
+      data-pdf-lang-dialog=""
       className="fixed inset-0 z-[10070] flex items-center justify-center p-4"
       onMouseDown={(event) => {
         event.stopPropagation();
@@ -167,7 +168,10 @@ function PdfLangDialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={(event) => {
+              event.stopPropagation();
+              onClose();
+            }}
             className="rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-surface hover:text-text"
             aria-label={uiTranslator('ui_pdf_lang_cancel')}
           >
@@ -216,7 +220,14 @@ function PdfLangDialog({
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-border/60 bg-surface/40 px-5 py-4">
-          <button type="button" onClick={onClose} className="btn-secondary !px-4 !py-2 text-xs">
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onClose();
+            }}
+            className="btn-secondary !px-4 !py-2 text-xs"
+          >
             {uiTranslator('ui_pdf_lang_cancel')}
           </button>
           <button
@@ -307,6 +318,9 @@ export function PdfLangPicker({
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
+        // Clicks inside the portalled dialog bubble through the React tree.
+        // Ignore them here so closing the dialog never reopens it.
+        if ((event.target as HTMLElement | null)?.closest?.('[data-pdf-lang-dialog]')) return;
         setOpen(true);
       }}
     >
