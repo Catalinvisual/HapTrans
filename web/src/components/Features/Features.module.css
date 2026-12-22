@@ -1,11 +1,25 @@
 .section {
   position: relative;
+  isolation: isolate;
   overflow: hidden;
-  padding: clamp(4rem, 8vw, 7.5rem) clamp(1.1rem, 4vw, 3rem);
+  padding: clamp(4.5rem, 8vw, 8rem) clamp(1.1rem, 4vw, 3rem) clamp(4.5rem, 7vw, 7rem);
   background:
-    radial-gradient(ellipse at 92% 8%, rgba(255, 106, 43, 0.1), transparent 46%),
-    radial-gradient(ellipse at 4% 96%, rgba(16, 35, 46, 0.06), transparent 44%),
+    radial-gradient(ellipse 55% 42% at 90% 0%, rgba(255, 106, 43, 0.12), transparent 64%),
+    radial-gradient(ellipse 48% 40% at 0% 100%, rgba(16, 35, 46, 0.06), transparent 60%),
     #f7f6f2;
+}
+
+.section::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(16, 35, 46, 0.1) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 0%, transparent 78%);
+  opacity: 0.55;
 }
 
 .container {
@@ -14,336 +28,391 @@
   margin: 0 auto;
 }
 
-/* Header */
-.header {
-  max-width: 760px;
-  margin-bottom: clamp(2.25rem, 4.5vw, 3.75rem);
+/* Intro */
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.85fr);
+  align-items: end;
+  gap: clamp(1.5rem, 4vw, 4rem);
+  margin-bottom: clamp(2.5rem, 5vw, 4.25rem);
 }
 
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-  padding: 0.35rem 0.9rem;
-  border-radius: 999px;
-  background: #f4e4d7;
-  color: #94360f;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  gap: 0.7rem;
+  margin-bottom: 1.1rem;
+  color: #b84315;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
+}
+
+.eyebrowLine {
+  display: inline-block;
+  width: 34px;
+  height: 2px;
+  border-radius: 2px;
+  background: #ff6a2b;
 }
 
 .title {
-  margin: 0 0 1rem;
+  margin: 0;
   color: #10232e;
-  font-size: clamp(2.25rem, 4.6vw, 4rem);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.05em;
+  font-size: clamp(2.5rem, 5.6vw, 4.9rem);
+  font-weight: 720;
+  line-height: 0.98;
+  letter-spacing: -0.055em;
   text-wrap: balance;
 }
 
+.introSide {
+  padding-left: clamp(1rem, 2vw, 1.75rem);
+  border-left: 2px solid rgba(255, 106, 43, 0.4);
+}
+
 .lead {
-  margin: 0;
-  max-width: 560px;
-  color: #52616a;
-  font-size: 1.03rem;
-  line-height: 1.75;
+  margin: 0 0 1.5rem;
+  color: #4c5b63;
+  font-size: 1.02rem;
+  line-height: 1.72;
 }
 
-/* Grid: fleet (5) + telematics (7) on row 1, certified band on row 2 */
-.bentoGrid {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 1.5rem;
-}
-
-.bentoItem {
+.actions {
   display: flex;
-  min-width: 0;
-}
-
-.itemFleet { grid-column: span 5; }
-.itemTelematics { grid-column: span 7; }
-.itemCertified { grid-column: span 12; }
-
-.card {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  padding: clamp(1.6rem, 2.8vw, 2.4rem);
-  border: 1px solid rgba(15, 23, 42, 0.06);
-  border-radius: 30px;
-  background: #ffffff;
-  box-shadow: 0 20px 48px -34px rgba(16, 35, 46, 0.28);
-  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .card:hover {
-    transform: translateY(-4px);
-    border-color: rgba(255, 106, 43, 0.28);
-    box-shadow: 0 26px 54px -30px rgba(16, 35, 46, 0.32);
-  }
-}
-
-.cardTop {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
   flex-wrap: wrap;
-  margin-bottom: 1.1rem;
+  gap: 0.75rem;
 }
 
-.iconBadge,
-.iconBadgeDark {
+.ctaPrimary,
+.ctaGhost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  font-size: 1.15rem;
-  flex-shrink: 0;
-}
-
-.iconBadge {
-  background: #fff0e7;
-  color: #b84315;
-}
-
-.iconBadgeDark {
-  background: rgba(255, 106, 43, 0.16);
-  color: #ffb08a;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.32rem 0.75rem;
+  gap: 0.55rem;
+  padding: 0.82rem 1.35rem;
   border-radius: 999px;
-  background: rgba(255, 106, 43, 0.09);
-  color: #a13e0e;
-  font-size: 0.72rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  text-decoration: none;
+  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease, background-color 200ms ease;
 }
 
+.ctaPrimary {
+  color: #ffffff;
+  background: linear-gradient(135deg, #ff7a33, #ff4d12);
+  box-shadow: 0 16px 30px -16px rgba(255, 90, 20, 0.7);
+}
+
+.ctaGhost {
+  color: #10232e;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(16, 35, 46, 0.14);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ctaPrimary:hover { transform: translateY(-2px); box-shadow: 0 20px 34px -16px rgba(255, 90, 20, 0.75); }
+  .ctaGhost:hover { transform: translateY(-2px); border-color: rgba(255, 106, 43, 0.45); }
+}
+
+/* Chapters */
+.chapters {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1.25rem, 2.2vw, 1.9rem);
+}
+
+.chapter {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  align-items: center;
+  gap: clamp(1.5rem, 3.5vw, 3.5rem);
+  padding: clamp(1.6rem, 3.4vw, 3.1rem);
+  border-radius: 34px;
+  overflow: hidden;
+  transition: transform 240ms ease, box-shadow 240ms ease, border-color 240ms ease;
+}
+
+.chapter > * {
+  min-width: 0;
+}
+
+.copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.index {
+  display: block;
+  margin-bottom: 0.7rem;
+  color: transparent;
+  font-size: clamp(2.6rem, 4.2vw, 3.6rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  -webkit-text-stroke: 1.5px rgba(16, 35, 46, 0.24);
+}
+
+.indexDark {
+  -webkit-text-stroke-color: rgba(255, 255, 255, 0.28);
+}
+
+.chip,
 .chipDark {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.32rem 0.8rem;
+  padding: 0.36rem 0.82rem;
   border-radius: 999px;
-  background: rgba(255, 106, 43, 0.14);
-  border: 1px solid rgba(255, 106, 43, 0.32);
-  color: #ffb98f;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-size: 0.71rem;
+  font-weight: 750;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
-.cardTitle {
-  margin: 0 0 0.7rem;
-  color: #10232e;
-  font-size: clamp(1.35rem, 2.1vw, 1.8rem);
-  font-weight: 680;
-  line-height: 1.18;
-  letter-spacing: -0.03em;
+.chip {
+  background: rgba(255, 106, 43, 0.1);
+  color: #a13e0e;
 }
 
-.cardDesc {
-  margin: 0 0 1.5rem;
-  color: #52616a;
-  font-size: 0.95rem;
-  line-height: 1.72;
+.chipDark {
+  background: rgba(255, 106, 43, 0.14);
+  border: 1px solid rgba(255, 106, 43, 0.34);
+  color: #ffb98f;
 }
 
-/* Fleet card */
-.fleetStat {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  margin-top: auto;
-  padding: 1.1rem 1.25rem;
-  border-radius: 20px;
-  background: linear-gradient(135deg, #fff4ec, #fff);
-  border: 1px solid rgba(255, 106, 43, 0.14);
-}
-
-.fleetNumber {
-  color: #d24c12;
-  font-size: clamp(2rem, 3.4vw, 2.8rem);
-  font-weight: 780;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-}
-
-.fleetLabel {
-  color: #52616a;
-  font-size: 0.82rem;
-  font-weight: 650;
-  line-height: 1.35;
-}
-
-.fleetRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.9rem;
-  flex-wrap: wrap;
-  margin-top: 1.15rem;
-  padding-top: 1.15rem;
-  border-top: 1px dashed rgba(15, 23, 42, 0.12);
-}
-
-.fleetTrucks {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.55rem;
-}
-
-.truckIcon {
-  position: relative;
-  display: inline-block;
-  width: 46px;
-  height: 32px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #ff7a33, #ff4a10);
-  box-shadow: 0 5px 12px -5px rgba(255, 87, 34, 0.55);
-}
-
-.truckIcon::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 50%;
-  width: 21px;
-  height: 10px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.92);
-  transform: translateY(-60%);
-}
-
-.truckIcon::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  bottom: -3px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #fff;
-  border: 2px solid #ff4a10;
-}
-
-.truckIcon:nth-child(2) { transform: translateY(-4px); opacity: 0.92; }
-.truckIcon:nth-child(3) { transform: translateY(3px); opacity: 0.78; }
-
-.tagRow {
-  display: flex;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-
-.tag {
-  padding: 0.28rem 0.6rem;
-  border-radius: 8px;
-  background: rgba(16, 35, 46, 0.055);
-  color: #33474f;
-  font-size: 0.7rem;
+.chapterTitle,
+.chapterTitleDark {
+  margin: 1rem 0 0.75rem;
+  font-size: clamp(1.5rem, 2.6vw, 2.2rem);
   font-weight: 700;
-  letter-spacing: 0.03em;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 
-/* Telematics card */
-.cardDark {
-  border-color: rgba(255, 106, 43, 0.22);
-  background:
-    radial-gradient(ellipse at 100% 0%, rgba(255, 106, 43, 0.2), transparent 52%),
-    linear-gradient(155deg, #0c1720 0%, #10232e 58%, #16303d 100%);
-  color: #fff;
-}
+.chapterTitle { color: #10232e; }
+.chapterTitleDark { color: #ffffff; }
 
-@media (hover: hover) and (pointer: fine) {
-  .cardDark:hover {
-    border-color: rgba(255, 106, 43, 0.5);
-    box-shadow: 0 26px 54px -30px rgba(4, 16, 26, 0.6);
-  }
-}
-
-.cardTitleDark {
-  margin: 0 0 0.7rem;
-  color: #ffffff;
-  font-size: clamp(1.35rem, 2.1vw, 1.8rem);
-  font-weight: 680;
-  line-height: 1.18;
-  letter-spacing: -0.03em;
-}
-
-.cardDescDark {
-  margin: 0 0 1.35rem;
-  color: #b9c8d0;
-  font-size: 0.95rem;
+.chapterDesc,
+.chapterDescDark {
+  margin: 0;
+  font-size: 0.96rem;
   line-height: 1.72;
 }
 
-.teleDash {
-  margin-top: auto;
-  padding: 1.15rem 1.25rem;
-  border-radius: 20px;
-  background: rgba(6, 16, 24, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+.chapterDesc { color: #4c5b63; }
+.chapterDescDark { color: #b9c8d0; }
+
+/* 01 Fleet */
+.fleet {
+  background: #ffffff;
+  border: 1px solid rgba(16, 35, 46, 0.07);
+  box-shadow: 0 30px 60px -46px rgba(16, 35, 46, 0.35);
 }
 
-.teleHead {
+.fleet::after {
+  content: '';
+  position: absolute;
+  top: -150px;
+  left: -120px;
+  z-index: -1;
+  width: 320px;
+  height: 320px;
+  border: 1px solid rgba(255, 106, 43, 0.14);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.tags {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.35rem 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.teleTitle {
-  color: #e6eef2;
-  font-size: 0.8rem;
+.tags li {
+  padding: 0.38rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 35, 46, 0.1);
+  background: rgba(16, 35, 46, 0.03);
+  color: #2c3f48;
+  font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
 
-.teleLive {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.22rem 0.6rem;
-  border-radius: 999px;
-  background: rgba(34, 197, 94, 0.14);
-  border: 1px solid rgba(34, 197, 94, 0.32);
-  color: #86efac;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
+.fleetStage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: clamp(1.25rem, 2.4vw, 2rem);
+  border-radius: 26px;
+  overflow: hidden;
+  background: linear-gradient(150deg, #fff5ee 0%, #fdf1e8 45%, #f6f3ee 100%);
+  border: 1px solid rgba(255, 106, 43, 0.14);
 }
 
-.track {
+.fleetStage::before {
+  content: '';
+  position: absolute;
+  top: -90px;
+  right: -70px;
+  width: 220px;
+  height: 220px;
+  border: 1px solid rgba(255, 106, 43, 0.16);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.fleetStat {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+}
+
+.fleetNumber {
+  background: linear-gradient(160deg, #ff7a33, #d83a06);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: clamp(3.4rem, 7vw, 5.6rem);
+  font-weight: 800;
+  line-height: 0.85;
+  letter-spacing: -0.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fleetLabel {
+  max-width: 190px;
+  color: #42525b;
+  font-size: 0.92rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.truckArt {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 0.35rem;
+  color: #ff6a2b;
+}
+
+/* 02 Telematics */
+.telematics {
+  border: 1px solid rgba(255, 106, 43, 0.24);
+  background:
+    radial-gradient(ellipse 60% 70% at 100% 0%, rgba(255, 106, 43, 0.22), transparent 55%),
+    linear-gradient(150deg, #0b1720 0%, #10232e 55%, #16303d 100%);
+  box-shadow: 0 36px 70px -44px rgba(4, 16, 26, 0.75);
+}
+
+.telematics::after {
+  content: '';
+  position: absolute;
+  bottom: -170px;
+  left: 26%;
+  z-index: -1;
+  width: 380px;
+  height: 380px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 50%;
+  box-shadow: 0 0 0 60px rgba(255, 255, 255, 0.025);
+  pointer-events: none;
+}
+
+.teleFoot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.9rem 1.15rem;
+  margin-top: 1.5rem;
+}
+
+.onlineChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.36rem 0.78rem;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: #86efac;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.trackLink {
+  color: #ffb98f;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 160ms ease;
+}
+
+.trackLink:hover { color: #ffffff; }
+
+.console {
+  position: relative;
+  padding: clamp(1.15rem, 2.2vw, 1.7rem);
+  border-radius: 24px;
+  background: rgba(5, 14, 21, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.consoleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.75rem;
+  margin-bottom: 1.15rem;
+}
+
+.consoleTitle {
+  color: #e8f0f4;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.etaBadge {
+  padding: 0.24rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.13);
+  border: 1px solid rgba(34, 197, 94, 0.32);
+  color: #86efac;
+  font-size: 0.66rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.route {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
+  margin: 0 0 1.15rem;
+  padding: 0 0 1.15rem;
   list-style: none;
-  margin: 0 0 1.1rem;
-  padding: 0 0 1.1rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.track::before {
+.route::before {
   content: '';
   position: absolute;
   top: 6px;
@@ -351,21 +420,20 @@
   right: 7%;
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(90deg, #ff6a2b 0%, #ff6a2b 50%, rgba(255, 255, 255, 0.16) 50%);
+  background: linear-gradient(90deg, #ff6a2b 0%, #ff6a2b 52%, rgba(255, 255, 255, 0.14) 52%);
 }
 
-.trackStep {
+.step {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.55rem;
-  padding-top: 0;
 }
 
-.trackNode,
-.trackNodeDone,
-.trackNodeLive {
+.node,
+.nodeDone,
+.nodeLive {
   position: relative;
   z-index: 1;
   width: 14px;
@@ -374,17 +442,17 @@
   flex-shrink: 0;
 }
 
-.trackNode {
+.node {
   background: #23394a;
   border: 2px solid #3d586b;
 }
 
-.trackNodeDone {
+.nodeDone {
   background: #ff6a2b;
   box-shadow: 0 0 0 4px rgba(255, 106, 43, 0.18);
 }
 
-.trackNodeLive {
+.nodeLive {
   background: #22c55e;
   box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2);
   animation: pulseRing 2.4s ease-out infinite;
@@ -395,37 +463,49 @@
   50% { box-shadow: 0 0 0 7px rgba(34, 197, 94, 0.04); }
 }
 
-.trackLabel {
+.stepLabel {
   color: #9fb3bf;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.35;
 }
 
-.trackStepActive .trackLabel { color: #ffffff; }
+.stepActive .stepLabel { color: #ffffff; }
 
-.telRow {
+.consoleRows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.consoleRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-top: 0.7rem;
+  padding: 0.72rem 0.9rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.05);
   font-size: 0.82rem;
 }
 
-.telLabel { color: #8aa0ac; font-weight: 500; }
+.rowLabel {
+  color: #8fa5b1;
+  font-weight: 550;
+}
 
-.telValue {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: #4ade80;
+.rowValue {
+  color: #f3f8fa;
   font-weight: 700;
 }
 
-.telValueWhite {
-  color: #f1f5f9;
-  font-weight: 650;
+.rowValueLive {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #4ade80;
+  font-weight: 700;
 }
 
 .liveDot {
@@ -443,126 +523,127 @@
   50% { opacity: 0.35; }
 }
 
-.darkFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  margin-top: 1.25rem;
+/* 03 Safety & compliance */
+.standards {
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  background: linear-gradient(140deg, #ffffff 0%, #fbf7f2 100%);
+  border: 1px solid rgba(255, 106, 43, 0.18);
+  box-shadow: 0 30px 60px -46px rgba(16, 35, 46, 0.35);
 }
 
-.darkChip {
+.adrBadge {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.34rem 0.75rem;
-  border-radius: 999px;
-  background: rgba(34, 197, 94, 0.12);
-  border: 1px solid rgba(34, 197, 94, 0.3);
-  color: #86efac;
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
-.trackLink {
-  color: #ffb98f;
-  font-size: 0.82rem;
-  font-weight: 700;
-  transition: color 160ms ease;
-}
-
-.trackLink:hover { color: #ffffff; }
-
-/* Certified card */
-.cardCertified {
-  background:
-    linear-gradient(#ffffff, #ffffff) padding-box,
-    linear-gradient(135deg, rgba(255, 106, 43, 0.45), rgba(255, 61, 0, 0.18)) border-box;
-  border: 1px solid transparent;
-}
-
-.certHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.5rem;
-}
-
-.certHead > div { max-width: 640px; }
-.certHead .cardDesc { margin-bottom: 0; }
-
-.adrCertBadge {
-  padding: 0.4rem 0.85rem;
-  border-radius: 10px;
+  margin-top: 1.4rem;
+  padding: 0.44rem 0.9rem;
+  border-radius: 12px;
   background: linear-gradient(135deg, #ef4444, #f97316);
-  color: #fff;
+  color: #ffffff;
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.05em;
   white-space: nowrap;
-  box-shadow: 0 8px 18px -8px rgba(239, 68, 68, 0.55);
+  box-shadow: 0 10px 20px -10px rgba(239, 68, 68, 0.55);
 }
 
-.certGrid {
+.stdGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
 }
 
-.certTile {
+.stdTile {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  padding: 1.15rem 1.2rem;
+  padding: 1.2rem 1.25rem;
   border-radius: 20px;
-  background: #faf8f5;
-  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: #ffffff;
+  border: 1px solid rgba(16, 35, 46, 0.07);
+  box-shadow: 0 16px 30px -26px rgba(16, 35, 46, 0.35);
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
 }
 
-.certIcon { font-size: 1.25rem; line-height: 1; margin-bottom: 0.25rem; }
+@media (hover: hover) and (pointer: fine) {
+  .chapter:hover { transform: translateY(-4px); }
+  .fleet:hover { box-shadow: 0 36px 64px -40px rgba(16, 35, 46, 0.42); }
+  .telematics:hover { border-color: rgba(255, 106, 43, 0.46); }
+  .standards:hover { border-color: rgba(255, 106, 43, 0.36); }
+  .stdTile:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255, 106, 43, 0.32);
+    box-shadow: 0 20px 34px -24px rgba(16, 35, 46, 0.4);
+  }
+}
 
-.certTitle {
+.stdIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 0.3rem;
+  border-radius: 12px;
+  background: #fff0e7;
+  color: #c2460f;
+  flex-shrink: 0;
+}
+
+.stdTitle {
   color: #10232e;
-  font-size: 0.88rem;
+  font-size: 0.93rem;
   font-weight: 750;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
 }
 
-.certDesc {
+.stdDesc {
   color: #5b6a73;
   font-size: 0.8rem;
-  line-height: 1.55;
+  line-height: 1.58;
 }
 
 /* Responsive */
 @media (max-width: 1000px) {
-  .itemFleet { grid-column: span 12; }
-  .itemTelematics { grid-column: span 12; }
-  .certGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .intro { grid-template-columns: 1fr; align-items: start; }
+  .introSide { border-left: 0; border-top: 2px solid rgba(255, 106, 43, 0.4); padding-left: 0; padding-top: 1.35rem; }
+  .chapter,
+  .standards { grid-template-columns: 1fr; }
+  .fleet,
+  .telematics,
+  .standards { align-items: start; }
 }
 
-@media (max-width: 600px) {
-  .card { border-radius: 24px; padding: 1.4rem; }
-  .title { font-size: clamp(2rem, 9vw, 2.6rem); }
-  .track { grid-template-columns: 1fr; gap: 0.85rem; }
-  .track::before {
+@media (max-width: 620px) {
+  .chapter { border-radius: 26px; padding: 1.4rem; }
+  .title { font-size: clamp(2.1rem, 9vw, 2.9rem); }
+  .fleetStage,
+  .console { border-radius: 20px; padding: 1.15rem; }
+  .route { grid-template-columns: 1fr; gap: 0.85rem; }
+  .route::before {
     top: 7px;
     bottom: 7px;
     left: 6px;
     right: auto;
     width: 2px;
     height: auto;
-    background: linear-gradient(180deg, #ff6a2b 0%, #ff6a2b 50%, rgba(255, 255, 255, 0.16) 50%);
+    background: linear-gradient(180deg, #ff6a2b 0%, #ff6a2b 52%, rgba(255, 255, 255, 0.14) 52%);
   }
-  .trackStep { flex-direction: row; align-items: center; gap: 0.7rem; }
-  .certGrid { grid-template-columns: 1fr; }
+  .step { flex-direction: row; align-items: center; gap: 0.7rem; }
+  .stdGrid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .trackLink { transition: none; }
-  .card:hover { transform: none; }
-  .liveDot, .trackNodeLive { animation: none; }
+  .chapter,
+  .stdTile,
+  .ctaPrimary,
+  .ctaGhost,
+  .trackLink { transition: none; }
+  .chapter:hover,
+  .stdTile:hover,
+  .ctaPrimary:hover,
+  .ctaGhost:hover { transform: none; }
+  .liveDot,
+  .nodeLive { animation: none; }
 }
