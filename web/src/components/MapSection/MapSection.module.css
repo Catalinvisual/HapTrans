@@ -29,6 +29,23 @@
     pointer-events: none;
 }
 
+/* White valley curve that opens the dark map section into the light testimonials. */
+.bottomCurve {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: clamp(52px, 6.2vw, 96px);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.bottomCurve svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .container {
   display: grid;
   grid-template-columns: 1fr 1.3fr;

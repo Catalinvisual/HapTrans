@@ -150,6 +150,12 @@ const MapSection = () => {
           </div>
         </Reveal>
       </div>
+      <div className={styles.bottomCurve} aria-hidden="true">
+        <svg viewBox="0 0 1440 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M0,100 L0,14 C 280,14 420,86 720,86 C 1020,86 1160,14 1440,14 L1440,100 Z" fill="#ffffff" />
+          <path d="M0,14 C 280,14 420,86 720,86 C 1020,86 1160,14 1440,14" fill="none" stroke="#ff6a2b" strokeWidth="2.5" opacity="0.5" vectorEffect="non-scaling-stroke" />
+        </svg>
+      </div>
     </section>
   );
 };

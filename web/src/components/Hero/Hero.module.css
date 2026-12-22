@@ -155,7 +155,7 @@ input[type=range].range::-moz-range-thumb { width: 20px; height: 20px; border: 2
 .statValue{font-size:clamp(1.8rem,3vw,2.8rem);font-weight:650;line-height:1;color:#172630;letter-spacing:-.045em}
 .statValue em{font-style:normal;color:#a83b10}
 .statLabel{margin-top:.8rem;font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;line-height:1.7;color:#52616a}
-.wave{margin-top:-1px;display:block;width:100%;line-height:0;pointer-events:none;position:relative;z-index:3;background:#f7f6f2}
+.wave{margin-top:-1px;display:block;width:100%;line-height:0;pointer-events:none;position:relative;z-index:3;background:transparent;visibility:hidden}
 .wave svg{display:block;width:100%;height:clamp(48px,8vw,88px)}
 .animBadge,.animCta,.animSubtitle,.animTitle{animation:heroFadeUp .8s cubic-bezier(.16,1,.3,1) both}
 .animBadge{animation-delay:0s}.animTitle{animation-delay:80ms}.animSubtitle{animation-delay:150ms}.animCta{animation-delay:210ms}
