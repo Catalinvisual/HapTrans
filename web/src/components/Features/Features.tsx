@@ -40,8 +40,8 @@ const Features = () => {
     <section className={styles.section} id="despre">
       <div className={styles.topCurve} aria-hidden="true">
         <svg viewBox="0 0 1440 90" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M0,90 L0,88 C 260,88 280,8 720,8 C 1160,8 1180,88 1440,88 L1440,90 Z" fill="#f7f6f2" />
-          <path d="M0,88 C 260,88 280,8 720,8 C 1160,8 1180,88 1440,88" fill="none" stroke="#ff6a2b" strokeWidth="2.5" opacity="0.5" vectorEffect="non-scaling-stroke" />
+          <path d="M0,90 L0,90 L1440,8 L1440,90 Z" fill="#f7f6f2" />
+          <path d="M0,90 L1440,8" fill="none" stroke="#ff6a2b" strokeWidth="2.5" opacity="0.55" vectorEffect="non-scaling-stroke" />
         </svg>
       </div>
       <div className={styles.container}>

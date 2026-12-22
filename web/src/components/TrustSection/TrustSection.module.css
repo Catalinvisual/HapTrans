@@ -1,9 +1,8 @@
 .section {
   background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  padding: 1rem 1.5rem 4rem;
+  padding: 1.5rem 1.5rem 6.5rem;
   position: relative;
   z-index: 2;
-  margin-top: -30px;
   overflow: visible;
 }
 
@@ -97,11 +96,7 @@
 
 @media (max-width: 640px) {
   .section {
-    padding: 0.5rem 1.1rem 3rem;
-  }
-
-  .section {
-    margin-top: -18px;
+    padding: 0.5rem 1.1rem 5rem;
   }
 
   .title {
