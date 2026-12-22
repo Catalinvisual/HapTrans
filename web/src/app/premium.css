@@ -12,16 +12,6 @@ body .btn-primary { background: #FF6A2B; color: #142630; box-shadow: inset 0 1px
   body .btn-primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 #ffffff90, 0 18px 30px -16px #bd4817; }
 }
 body .btn:disabled, body .btn-primary:disabled { transform: none; }
-/* Rebalance the three remaining advantages without empty spaces. */
-#despre > div > div:last-child > div:nth-child(3) { grid-column: 1 / -1; }
-#despre > div > div:last-child > div:nth-child(3) > div {
-  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px 40px;
-  background: radial-gradient(ellipse at 100% 0%, #ffd9bf, transparent 70%), #f4e9df;
-  border-radius: 50px 24px 50px 24px;
-}
-#despre > div > div:last-child > div:nth-child(3) > div > h3 { margin: 0; }
-#despre > div > div:last-child > div:nth-child(3) > div > p { margin: 0; }
-#despre > div > div:last-child > div:nth-child(3) > div > div { grid-column: 1 / -1; padding-top: 12px; }
 /* Sculpted transition: positive space, no negative overlap with content above.
    The light band connects the shared warm background to the footer. */
 main > footer {
@@ -55,9 +45,6 @@ main [role='dialog'] form :is(input[type='text'],input[type='email'],input[type=
 main [role='dialog'] form button[type='submit'] { border-radius: 20px 8px 20px 8px; }
 /* Native keyboard focus remains obvious, including in forced-colors mode. */
 @media(forced-colors: active) { main button, main a { forced-color-adjust: auto; } }
-@media(max-width: 800px) {
-  #despre > div > div:last-child > div:nth-child(3) > div { grid-template-columns: minmax(0,1fr); border-radius: 28px; }
-}
 @media(prefers-reduced-motion: reduce) {
   body .btn, body .btn-primary, body .btn-secondary, body .btn-ghost, body .btn-ghost-light,
   main form input, main form select, main form textarea { transition: none; }

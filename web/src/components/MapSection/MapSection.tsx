@@ -77,16 +77,10 @@ const MapSection = () => {
       setShowGlobe(true);
     };
 
-    // Warm up the 3D globe early during idle time, before the user scrolls to it
-    const idleCallback = typeof window !== 'undefined' && 'requestIdleCallback' in window
-      ? (window as any).requestIdleCallback
-      : null;
-
-    const idleId = idleCallback
-      ? idleCallback(trigger, { timeout: 1200 })
-      : setTimeout(trigger, 800);
-
+    // Load the 3D globe only when the section is close to the viewport.
+    // No idle warm-up: WebGL startup blocked the scroll on the first screen.
     let observer: IntersectionObserver | null = null;
+    let fallbackTimer: number | null = null;
     if (sectionRef.current && typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(
         ([entry]) => {
@@ -95,17 +89,15 @@ const MapSection = () => {
             observer?.disconnect();
           }
         },
-        { rootMargin: '400px' }
+        { rootMargin: '300px 0px' }
       );
       observer.observe(sectionRef.current);
+    } else {
+      fallbackTimer = window.setTimeout(trigger, 1200);
     }
 
     return () => {
-      if (idleCallback && (window as any).cancelIdleCallback) {
-        (window as any).cancelIdleCallback(idleId);
-      } else {
-        clearTimeout(idleId);
-      }
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
       observer?.disconnect();
     };
   }, []);

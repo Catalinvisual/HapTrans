@@ -239,6 +239,26 @@ export default function GlobeCanvas({
     globeRef.current?.pointOfView({ lat: 42, lng: 10, altitude: 1.55 }, 0);
   }, [geo, dims]);
 
+  // Stop the WebGL render loop while the globe is off screen so scrolling
+  // through the rest of the page stays smooth.
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!geo || !dims || !el || typeof IntersectionObserver === 'undefined') return;
+    let visible = true;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const next = entry.isIntersecting;
+        if (next === visible) return;
+        visible = next;
+        if (next) globeRef.current?.resumeAnimation();
+        else globeRef.current?.pauseAnimation();
+      },
+      { rootMargin: '120px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [geo, dims]);
+
   const view = useMemo(() => {
     const valid = countries.filter((c) => c !== 'NL' && START_COORDS[c]);
     const targetSet = hovered ? [hovered] : valid;
